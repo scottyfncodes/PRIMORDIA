@@ -123,7 +123,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #pause-btn span { width: 3.5px; height: 13px; border-radius: 2px; background: var(--ink); opacity: 0.85; }
 
 #zone-label {
-  position: absolute; top: calc(var(--sat) + 112px); left: 0; right: 0; text-align: center; font-size: 12px; letter-spacing: 0.32em; text-transform: uppercase;
+  position: absolute; bottom: calc(var(--sab) + 22px); left: 96px; right: 96px; text-align: center; font-size: 12px; letter-spacing: 0.32em; text-transform: uppercase;
   color: rgba(220,255,248,0.0); pointer-events: none;
 }
 #zone-label.flash { animation: zone 3.4s ease forwards; }
@@ -320,6 +320,9 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .row-item { display: grid; grid-template-columns: 34px 1fr; gap: 10px; padding: 10px; border-radius: 14px; background: rgba(255,255,255,0.04); }
 .row-item.unknown { opacity: 0.5; }
 .ri-ic { font-size: 20px; text-align: center; color: var(--teal); }
+.ri-ic .ico { width: 22px; height: 22px; margin: 0 auto; }
+.o-cat { display: inline-flex; align-items: center; gap: 5px; }
+.o-cat .cat-ic { width: 13px; height: 13px; }
 .levels { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
 .timeline { display: grid; gap: 6px; margin-bottom: 10px; }
 .tl { display: grid; grid-template-columns: 44px 1fr; gap: 10px; align-items: center; padding: 10px; border-radius: 14px; background: rgba(255,255,255,0.03); opacity: 0.5; }

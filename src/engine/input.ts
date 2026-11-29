@@ -46,6 +46,7 @@ export class Input {
       if (k === 'g' || k === '6') this.queueSlot(5);
       if (k === 'c' || k === '7') this.queueSlot(6);
       if (k === 'x' || k === '8') this.queueSlot(7);
+      if (k === 'z' || k === '9') this.queueSlot(8);
       if (k === 'escape' || k === 'p') this.onPause?.();
       if (k === 'v' || k === 'enter') this.onEvolveKey?.();
     });

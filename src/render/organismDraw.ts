@@ -1,6 +1,7 @@
 import { mixHex, rgba, TAU } from '../engine/math';
 import type { Look } from './look';
 import { drawGlow } from './sprites';
+import { drawBroadleaf, drawCarcass, drawGrass, drawTetrapod, isTetrapod } from './tetrapod';
 
 export interface DrawOpts {
   seed: number;
@@ -39,6 +40,8 @@ export interface DrawOpts {
   food?: FoodVacuole[];
   /** 0..1 standing on dry ground: the body is opaque, casts a shadow and loses its underwater glow */
   ground?: number;
+  /** 0..1 how much of a carcass has been eaten */
+  decay?: number;
 }
 
 export interface FoodVacuole { a: number; d: number; s: number; color: string; k: number }
@@ -138,7 +141,7 @@ export function drawOrganism(ctx: CanvasRenderingContext2D, l: Look, x: number, 
   // bloom halo (world space)
   ctx.globalCompositeOperation = 'lighter';
   // in open air there is no water to scatter light: the halo all but vanishes (plants keep a little, to read as food)
-  const air = 1 - (o.ground || 0) * (l.body === 'plant' ? 0.55 : 0.86);
+  const air = l.body === 'carcass' ? 0 : 1 - (o.ground || 0) * (l.body === 'plant' ? 0.55 : 0.86);
   drawGlow(ctx, l.glow, x, y, r * 3.1 * (o.glowScale ?? 1), 0.3 * (l.glowStrength ?? 1) * alpha * air + (o.windup || 0) * 0.5 + (o.harden || 0) * 0.4);
   ctx.globalCompositeOperation = 'source-over';
 
@@ -153,10 +156,11 @@ export function drawOrganism(ctx: CanvasRenderingContext2D, l: Look, x: number, 
     case 'jelly': drawJelly(ctx, l, r, o, alpha); break;
     case 'polyp': drawPolyp(ctx, l, r, o, alpha); break;
     case 'worm': drawWorm(ctx, l, r, o, alpha); break;
-    case 'swimmer': drawSwimmer(ctx, l, r, o, alpha); break;
+    case 'swimmer': if (isTetrapod(l)) drawTetrapod(ctx, l, r, o, alpha); else drawSwimmer(ctx, l, r, o, alpha); break;
+    case 'carcass': drawCarcass(ctx, l, r, o, alpha); break;
     case 'frond': drawFrond(ctx, l, r, o, alpha); break;
     case 'nautilus': drawNautilus(ctx, l, r, o, alpha); break;
-    case 'plant': drawPlant(ctx, l, r, o, alpha); break;
+    case 'plant': if (l.plant === 'broadleaf') drawBroadleaf(ctx, l, r, o, alpha); else if (l.plant === 'grass') drawGrass(ctx, l, r, o, alpha); else drawPlant(ctx, l, r, o, alpha); break;
     default: drawCell(ctx, l, r, o, alpha, detail);
   }
 

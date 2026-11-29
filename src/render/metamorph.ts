@@ -1,5 +1,5 @@
 import { clamp, rgba, TAU } from '../engine/math';
-import { META_DUR, META_SWAP } from '../game/game';
+import { metaDurFor, metaSwapFor } from '../game/game';
 import type { Player } from '../game/player';
 import { drawGlow } from './sprites';
 import { drawOrganism } from './organismDraw';
@@ -17,6 +17,9 @@ import type { Look } from './look';
  *   → VI  limbs: four buds push out of the body as light falls from the surface
  *   → VII the amniotic egg: a shell closes over the cyst, and cracks from within
  *   → VIII feathers: filaments push through the skin and open into a crown of plumes
+ *   → IX  no metamorphosis at all: the impact. The animal is caught in the light of it (the sky, the flash and
+ *         the shockwave are drawn by the renderer over the whole screen) and the survivor is what comes out of the dust
+ *   → X   fur: hair spreads over the skin as the ash clears
  * At META_SWAP the leap is applied (the world may rescale behind the flash).
  * Phase B (META_SWAP → META_DUR): the cyst shatters and the new form unfolds.
  */
@@ -27,17 +30,19 @@ const easeOutBack = (k: number) => { const c = 1.7; return 1 + (c + 1) * Math.po
 const seg = (u: number, a: number, b: number) => clamp((u - a) / (b - a), 0, 1);
 
 /** Scale applied to the emerging body during phase B (1 outside the cinematic). */
-export function emergeScale(mt: number) {
-  if (mt < META_SWAP) return 1;
-  const v = clamp((mt - META_SWAP) / (META_DUR - META_SWAP), 0, 1);
+export function emergeScale(mt: number, era = 0) {
+  const SW = metaSwapFor(era), DU = metaDurFor(era);
+  if (mt < SW) return 1;
+  const v = clamp((mt - SW) / (DU - SW), 0, 1);
   return 0.55 + 0.45 * easeOutBack(Math.min(1, v * 1.6));
 }
 
 /** Draws phase A completely, and phase B's shell remnants (the body itself is drawn by the renderer). */
 export function drawMetamorph(ctx: CanvasRenderingContext2D, p: Player, era: number, mt: number, old: Look, t: number, z: number) {
   const x = p.x, y = p.y, r = p.r;
-  if (mt >= META_SWAP) { drawEmergence(ctx, p, mt, t, z); return; }
-  const u = mt / META_SWAP;
+  if (era === 9) { drawImpactBody(ctx, p, mt, old, t, z); return; }
+  if (mt >= metaSwapFor(era)) { drawEmergence(ctx, p, mt, t, z, era); return; }
+  const u = mt / metaSwapFor(era);
   const beatHz = 1.4 + u * 4.5;
   const beat = Math.pow(0.5 + 0.5 * Math.sin(t * TAU * beatHz), 6);
   const glow = old.glow;
@@ -64,6 +69,7 @@ export function drawMetamorph(ctx: CanvasRenderingContext2D, p: Player, era: num
     case 6: limbBuds(ctx, x, y, r, u, t, z, old, p.angle); break;
     case 7: egg(ctx, x, y, r, u, z, p.angle); break;
     case 8: plumage(ctx, x, y, r, u, t, z, old); break;
+    case 10: fur(ctx, x, y, r, u, t, z, old); break;
   }
 
   // the cyst wall: drawn in as a sweeping arc, then a breathing translucent sphere
@@ -100,8 +106,29 @@ export function drawMetamorph(ctx: CanvasRenderingContext2D, p: Player, era: num
   ctx.globalCompositeOperation = 'source-over';
 }
 
-function drawEmergence(ctx: CanvasRenderingContext2D, p: Player, mt: number, t: number, z: number) {
-  const v = clamp((mt - META_SWAP) / (META_DUR - META_SWAP), 0, 1);
+/**
+ * The impact, at the animal: it stops and turns its head to the light, is lit by the flash, then lost in the dust.
+ * After the swap a small survivor stands in a ring of settling ash.
+ */
+function drawImpactBody(ctx: CanvasRenderingContext2D, p: Player, mt: number, old: Look, t: number, z: number) {
+  const SW = metaSwapFor(9), DU = metaDurFor(9);
+  const x = p.x, y = p.y, r = p.r;
+  if (mt < SW) {
+    const flash = seg(mt, 2.3, 2.5) * (1 - seg(mt, 2.5, 3.3));
+    drawOrganism(ctx, old, x, y, r, { seed: 3.7, t: t * (1 - seg(mt, 0, 2) * 0.9), speed: 0, angle: p.angle, flash: flash * 0.9, detail: 1, ground: p.onLand ? 1 : 0 });
+    return;
+  }
+  const v = clamp((mt - SW) / (DU - SW), 0, 1);
+  // ash settling around the survivor
+  for (let i = 0; i < 18; i++) {
+    const a = i * 2.39996, d = r * (1.2 + (i % 5) * 0.5 + v * 1.5);
+    drawGlow(ctx, '#7a7068', x + Math.cos(a) * d, y + Math.sin(a) * d, r * (0.5 + (i % 3) * 0.2) * (1 + v), 0.45 * (1 - v));
+  }
+  void z;
+}
+
+function drawEmergence(ctx: CanvasRenderingContext2D, p: Player, mt: number, t: number, z: number, era: number) {
+  const v = clamp((mt - metaSwapFor(era)) / (metaDurFor(era) - metaSwapFor(era)), 0, 1);
   const x = p.x, y = p.y, r = p.r;
   ctx.globalCompositeOperation = 'lighter';
   drawGlow(ctx, p.look.glow, x, y, r * (3 + v * 4), 0.6 * (1 - v));
@@ -352,5 +379,21 @@ function plumage(ctx: CanvasRenderingContext2D, x: number, y: number, r: number,
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(len * 0.5, -wd, len, 0); ctx.quadraticCurveTo(len * 0.5, wd, 0, 0); ctx.fill();
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len * 0.94, 0); ctx.stroke();
     ctx.restore();
+  }
+}
+
+/** → X: hair. Fine filaments rise over the whole skin, thicken and lie back into a coat. */
+function fur(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, u: number, t: number, z: number, old: Look) {
+  const grow = seg(u, 0.15, 0.85);
+  const n = 90;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(0.8 / z, r * 0.02);
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.39996, d = r * (0.25 + ((i * 0.618) % 1) * 0.85);
+    const bx = x + Math.cos(a) * d, by = y + Math.sin(a) * d;
+    const len = r * 0.18 * grow * (0.7 + 0.3 * Math.sin(i + t * 2));
+    const lay = a + 1.2 * grow;
+    ctx.strokeStyle = rgba(i % 3 ? old.membrane : '#fff4e0', 0.75 * seg(u, 0.1, 0.3));
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(lay) * len, by + Math.sin(lay) * len); ctx.stroke();
   }
 }

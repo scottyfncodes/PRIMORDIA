@@ -284,6 +284,7 @@ export class Audio {
     if (id === 'tongue') { this.tone(520, 0.35, 0.18, 0.12, 'triangle', 0.002); this.noise(0.12, 2000, 0.08, 3); }
     if (id === 'ink') { this.noise(1.4, 300, 0.22, 0.6, 'lowpass', 0.3); this.tone(90, 0.7, 1.2, 0.08, 'sine', 0.05); }
     if (id === 'roar') { this.tone(74, 0.62, 1.3, 0.2, 'sawtooth', 0.04); this.tone(111, 0.7, 1.1, 0.09, 'sawtooth', 0.06); this.tone(37, 0.8, 1.5, 0.16, 'sine', 0.05); this.noise(1.2, 240, 0.22, 0.8, 'lowpass', 0.25); }
+    if (id === 'burrow') { this.noise(0.7, 260, 0.22, 0.6, 'lowpass', 0.2); this.noise(0.4, 900, 0.08, 2, 'bandpass', 0.1); this.tone(80, 0.7, 0.5, 0.1, 'sine', 0.02); }
     if (id === 'toxin') { this.noise(1.2, 700, 0.2, 0.7, 'bandpass', 0.3); this.tone(140, 0.7, 0.9, 0.08, 'sawtooth', 0.05); }
   }
   /** A new species catalogued: a glassy specimen bell with an inharmonic shimmer. */
@@ -316,6 +317,7 @@ export class Audio {
   /** Metamorphosis: a heartbeat inside the cyst quickens under a rising swell (the leap cue lands at the swap). */
   metamorph(era: number) {
     if (!this.ctx) return;
+    if (era === 9) { this.impact(); return; }
     const base = 46 + era * 4;
     let t = 0, gap = 0.62;
     for (let i = 0; i < 9 && t < 1.75; i++) {
@@ -325,6 +327,20 @@ export class Audio {
     }
     this.noise(1.9, 300, 0.12, 0.7, 'bandpass', 9);
     this.tone(base * 4, 1.5, 1.9, 0.04, 'sine', 1.4);
+  }
+  /** The impact: a rising whistle across the sky, a blinding concussion, then a long rolling rumble as the shockwave passes. */
+  impact() {
+    if (!this.ctx) return;
+    this.tone(1800, 0.12, 2.2, 0.035, 'sine', 1.6);
+    this.noise(2.6, 3000, 0.05, 0.4, 'bandpass', 2.2);
+    setTimeout(() => {
+      if (!this.ctx) return;
+      this.noise(0.6, 4000, 0.35, 0.5, 'lowpass', 0.002);
+      this.tone(42, 0.4, 4.5, 0.32, 'sine', 0.01);
+      this.tone(63, 0.5, 3.5, 0.14, 'sawtooth', 0.02);
+      this.noise(5, 160, 0.3, 0.6, 'lowpass', 0.05);
+    }, 2400);
+    setTimeout(() => { if (!this.ctx) return; this.noise(3, 90, 0.2, 0.5, 'lowpass', 0.4); this.tone(33, 0.7, 3, 0.18, 'sine', 0.3); }, 4200);
   }
   /** A quarter of the way to the next era: the body visibly swells. */
   grow(stage: number) {

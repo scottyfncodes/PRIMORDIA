@@ -353,8 +353,8 @@ describe('era VIII', () => {
     for (let e = 2; e <= 8; e++) { g.state = 'leap'; g.pendingLeapForm = formFor(e, arch); g.confirmLeap(); }
     return g;
   };
-  it('is the last playable era, with dinosaur forms, mutations and an ecosystem on land and at sea', () => {
-    expect(MAX_PLAYABLE_ERA).toBe(8);
+  it('has dinosaur forms, mutations and an ecosystem on land and at sea', () => {
+    expect(MAX_PLAYABLE_ERA).toBe(10);
     expect(ERAS[6].mutationsToLeap).toBeLessThan(30);
     const here = SPECIES.filter((s) => s.eras.includes(8));
     expect(here.length).toBeGreaterThanOrEqual(12);
@@ -542,7 +542,7 @@ describe('save & resume', () => {
     expect(isValid(s)).toBe(true);
     expect(isValid({ ...s, player: { ...s.player, traits: { flagellum: 9 } } })).toBe(false);
     expect(isValid({ ...s, player: { ...s.player, traits: { notATrait: 1 } } })).toBe(false);
-    expect(isValid({ ...s, player: { ...s.player, eraIndex: 9 } })).toBe(false);
+    expect(isValid({ ...s, player: { ...s.player, eraIndex: 11 } })).toBe(false);
     expect(isValid({ ...s, player: { ...s.player, x: NaN } })).toBe(false);
     const kv = mem(); kv.setItem('primordia.run.v1', '{broken');
     expect(new RunStore(kv).load()).toBeNull();
@@ -660,5 +660,239 @@ describe('branching leaps and metamorphosis', () => {
       if (g.state !== 'playing') g.state = 'playing';
     }
     expect(stages).toEqual([1, 2, 3]);
+  });
+});
+
+describe('era IX: the great extinction', () => {
+  const still = { mx: 0, my: 0, burst: false, abilities: {} };
+  const toEra = (era: number, arch: 'predator' | 'defender' | 'opportunist' | 'phototroph' = 'opportunist') => {
+    const g = new Game();
+    g.newRun();
+    for (let e = 2; e <= era; e++) { g.state = 'leap'; g.pendingLeapForm = formFor(e, arch); g.confirmLeap(); }
+    return g;
+  };
+  it('has survivor forms from four lineages, new mutations and a survivor ecosystem', () => {
+    const forms = FORMS.filter((f) => f.era === 9);
+    expect(forms).toHaveLength(4);
+    const looks = forms.map((f) => buildPlayerLook({}, 9, f));
+    expect(looks.some((l) => l.mammal)).toBe(true);
+    expect(looks.some((l) => l.beak && l.biped)).toBe(true);
+    expect(looks.some((l) => l.shell)).toBe(true);
+    expect(TRAITS.filter((t) => t.era === 9).length).toBeGreaterThanOrEqual(8);
+    const here = SPECIES.filter((s) => s.eras.includes(9));
+    expect(here.length).toBeGreaterThanOrEqual(10);
+    expect(here.some((s) => s.carrion)).toBe(true);
+    expect(here.filter((s) => !s.habitat || s.habitat === 'water').length).toBeGreaterThanOrEqual(3);
+    // no dinosaur survives into the new era (birds aside)
+    for (const id of ['tyrant', 'longneck', 'sickleclaw', 'plated', 'crested', 'ammonite', 'paddler', 'ichthy']) expect(SPECIES_BY_ID[id].eras).not.toContain(9);
+    // survivors are small: the era's bodies are smaller than the dinosaurs they replace
+    expect(ERAS[8].maxR).toBeLessThan(ERAS[7].minR);
+  });
+  it('the leap is an impact: a long cinematic, then a dark, cold world with the same continent', async () => {
+    const { metaDurFor, metaSwapFor } = await import('../src/game/game');
+    const g = toEra(8);
+    const p = g.player;
+    while (p.mutationCount < p.era.mutationsToLeap) {
+      const offer = generateOffers(p.traits, p.eraIndex, 40).find((o) => o);
+      if (!offer) break;
+      p.addTrait(offer.trait.id);
+    }
+    p.growth = p.era.growthNeeded;
+    g.state = 'playing';
+    g.openLeap();
+    expect(g.leapOptions.every((f) => f.era === 9)).toBe(true);
+    g.confirmLeap(0, true);
+    expect(g.events.some((e) => e.type === 'impact')).toBe(true);
+    expect(metaDurFor(9)).toBeGreaterThan(metaDurFor(8));
+    let t = 0;
+    while (t < metaSwapFor(9) + 0.1) { g.update(1 / 60, still); t += 1 / 60; }
+    expect(p.eraIndex).toBe(9);
+    expect(g.env.scale).toBe(40);
+    expect(g.env.lake).toBe(true);
+    expect(g.env.winter).toBeGreaterThan(0.9);
+    // no dinosaur is left alive in the world
+    expect(g.world.organisms.filter((o) => o.alive && o.dyingT < 0).every((o) => o.sp.eras.includes(9))).toBe(true);
+    while (t < metaDurFor(9) + 0.1) { g.update(1 / 60, still); t += 1 / 60; }
+    expect(g.state).toBe('playing');
+    expect(p.hp).toBeGreaterThan(0);
+    expect(p.r).toBeLessThan(ERAS[7].minR);
+  });
+  it('the winter dims the light and lifts as the survivors grow', () => {
+    const g = toEra(9);
+    const p = g.player;
+    p.x = g.env.w / 2; p.y = g.env.coastY(p.x) - p.r * 40;
+    g.env.winter = 1;
+    expect(g.env.light(p.x, p.y)).toBeLessThan(0.3);
+    p.growth = p.era.growthNeeded;
+    for (let i = 0; i < 60 * 20; i++) { p.energy = p.maxEnergy; p.hp = p.maxHp; g.update(1 / 60, still); if (g.state !== 'playing') g.state = 'playing'; }
+    expect(g.env.winter).toBeLessThan(0.3);
+  });
+  it('the cold drains a bare body faster than a furred, small, specialisation-free one', () => {
+    const drainOf = (traits: string[]) => {
+      const g = toEra(9, 'predator');
+      const p = g.player;
+      for (const t of traits) p.addTrait(t);
+      g.world.clearLife();
+      p.x = g.env.w / 2; p.y = g.env.coastY(p.x) - p.r * 40;
+      g.env.winter = 1; p.growth = 0;
+      p.energy = p.maxEnergy * 0.8;
+      const e0 = p.energy;
+      for (let i = 0; i < 60; i++) { (g as unknown as { metabolism(dt: number): void }).metabolism(1 / 60); }
+      return (e0 - p.energy) / p.maxEnergy;
+    };
+    const bare = drainOf(['sail', 'sail', 'dplates', 'longneck']);
+    const adapted = drainOf(['fur', 'fur', 'dwarfism']);
+    expect(adapted).toBeLessThan(bare * 0.6);
+  });
+  it('burrowing hides you, shields you from fire and costs little energy', () => {
+    const g = toEra(9, 'defender');
+    const p = g.player;
+    p.addTrait('burrowing');
+    expect(p.stats.abilities).toContain('burrow');
+    g.world.clearLife();
+    p.x = g.env.w / 2; p.y = g.env.coastY(p.x) - p.r * 40;
+    g.env.fires.push({ x: p.x, y: p.y, r: p.r * 3, vx: 0, vy: 0, age: 10, life: 60, seed: 1 });
+    expect(g.env.heat(p.x, p.y)).toBeGreaterThan(0.8);
+    g.update(1 / 60, { ...still, abilities: { burrow: true } });
+    expect(p.burrowT).toBeGreaterThan(3);
+    expect(g.playerLike.hidden).toBe(true);
+    const hp = p.hp;
+    for (let i = 0; i < 120; i++) g.update(1 / 60, still);
+    expect(p.hp).toBeGreaterThanOrEqual(hp - 0.001);
+    // out of the burrow the fire hurts
+    p.burrowT = 0;
+    for (let i = 0; i < 60; i++) g.update(1 / 60, still);
+    expect(p.hp).toBeLessThan(hp);
+  });
+  it('fires never start on top of the player', () => {
+    const g = toEra(9);
+    const p = g.player;
+    g.world.clearLife();
+    p.x = g.env.w / 2; p.y = g.env.coastY(p.x) - p.r * 40;
+    for (let i = 0; i < 60 * 120; i++) {
+      p.energy = p.maxEnergy; p.hp = p.maxHp;
+      const before = g.env.fires.length;
+      g.update(1 / 60, still);
+      if (g.env.fires.length > before) { const f = g.env.fires[g.env.fires.length - 1]; expect(Math.hypot(f.x - p.x, f.y - p.y) - f.r).toBeGreaterThan(p.r * 4); }
+    }
+    expect(g.env.fires.length).toBeGreaterThan(0);
+  });
+  it('a fallen titan is too big to swallow but feeds a scavenger who stays against it', () => {
+    const g = toEra(9, 'predator');
+    const p = g.player;
+    g.world.clearLife();
+    p.x = g.env.w / 2; p.y = g.env.coastY(p.x) - p.r * 40;
+    g.world.cx = p.x; g.world.cy = p.y;
+    const c = g.world.spawnOrganism(SPECIES_BY_ID.carcass, p.x + p.r * 3, p.y)!;
+    expect(g.canEat(c)).toBe('size');
+    const feed = (scav: boolean) => {
+      if (scav) p.addTrait('scavenger');
+      c.hp = c.maxHp; c.dyingT = -1; c.alive = true;
+      p.growth = 0;
+      for (let i = 0; i < 60 * 3; i++) { p.x = c.x - (c.r + p.r) * 0.9; p.y = c.y; p.vx = p.vy = 0; g.update(1 / 60, still); if (g.state !== 'playing') g.state = 'playing'; }
+      return p.growth;
+    };
+    const plain = feed(false);
+    expect(plain).toBeGreaterThan(0);
+    expect(feed(true)).toBeGreaterThan(plain * 1.5);
+  });
+  it('a saved era IX life resumes in the winter, and older saves still load', () => {
+    const g = toEra(9, 'opportunist');
+    const s = JSON.parse(JSON.stringify(snapshot(g)));
+    expect(isValid(s)).toBe(true);
+    const g2 = new Game();
+    g2.resumeRun(s);
+    expect(g2.player.eraIndex).toBe(9);
+    expect(g2.env.winter).toBeGreaterThan(0.5);
+    expect(g2.player.form.id).toBe('e9-opportunist');
+    // a save from before these eras existed (Era VIII, no new fields) is still valid
+    const old = JSON.parse(JSON.stringify(snapshot(toEra(8))));
+    expect(isValid(old)).toBe(true);
+  });
+});
+
+describe('era X: the age of mammals', () => {
+  const still = { mx: 0, my: 0, burst: false, abilities: {} };
+  const toEra10 = (arch: 'predator' | 'defender' | 'opportunist' | 'phototroph' = 'opportunist') => {
+    const g = new Game();
+    g.newRun();
+    for (let e = 2; e <= 10; e++) { g.state = 'leap'; g.pendingLeapForm = formFor(e, arch); g.confirmLeap(); }
+    return g;
+  };
+  it('is the last playable era: four distinct mammals, new mutations, predators, herbivores and whales', () => {
+    expect(MAX_PLAYABLE_ERA).toBe(10);
+    const forms = FORMS.filter((f) => f.era === 10);
+    expect(forms).toHaveLength(4);
+    for (const f of forms) expect(buildPlayerLook({}, 10, f).mammal).toBe(true);
+    expect(buildPlayerLook({}, 10, formFor(10, 'opportunist')).primate).toBe(true);
+    expect(buildPlayerLook({}, 10, formFor(10, 'phototroph')).hooves).toBe(true);
+    expect(TRAITS.filter((t) => t.era === 10).length).toBeGreaterThanOrEqual(9);
+    const here = SPECIES.filter((s) => s.eras.includes(10));
+    expect(here.filter((s) => s.category === 'predator').length).toBeGreaterThanOrEqual(3);
+    expect(here.some((s) => s.habitat === 'both' && s.look.mammal)).toBe(true);
+    for (const s of here) expect(cladeOf(s).key).not.toBe('chordata');
+  });
+  it('rain returns: a river runs from the lake to the sea, and the winter is over', () => {
+    const g = toEra10();
+    expect(g.env.river).toBe(true);
+    const mid = g.env.riverPts[Math.floor(g.env.riverPts.length / 2)];
+    expect(g.env.isLand(mid.x, mid.y)).toBe(false);
+    expect(g.env.zoneAt(mid.x, mid.y)).toBe('shallows');
+    expect(g.env.isLand(mid.x + mid.w * 3, mid.y)).toBe(true);
+    const p = g.player;
+    p.growth = p.era.growthNeeded * 0.6;
+    for (let i = 0; i < 60 * 15; i++) { p.energy = p.maxEnergy; p.hp = p.maxHp; g.update(1 / 60, still); if (g.state !== 'playing') g.state = 'playing'; }
+    expect(g.env.winter).toBeLessThan(0.02);
+  });
+  it('mammal mutations change body and behaviour: kin, a larger brain, climbing', () => {
+    const g = toEra10('opportunist');
+    const p = g.player;
+    p.addTrait('social');
+    expect(p.satellites.length).toBe(2);
+    expect(p.look.social).toBe(1);
+    const n0 = g.newOffers().length;
+    p.addTrait('cognition');
+    expect(p.stats.dnaMult).toBeGreaterThan(1);
+    expect(g.newOffers().length).toBe(Math.min(n0 + 1, g.newOffers().length));
+    p.addTrait('climbing');
+    expect(p.look.primate).toBe(true);
+    expect(isEligible(TRAIT_BY_ID.hooves, p.traits, 10)).toBe(false);
+    // in forest, a climber is out of reach
+    g.world.clearLife();
+    let found = false;
+    for (let k = 0; k < 4000 && !found; k++) {
+      const x = g.env.w * (0.1 + 0.8 * ((k * 0.618) % 1)), y = g.env.coastY(x) - g.env.scale * (200 + (k % 40) * 30);
+      if (g.env.isLand(x, y) && g.env.forest(x, y) > 0.7) { p.x = x; p.y = y; found = true; }
+    }
+    expect(found).toBe(true);
+    for (let i = 0; i < 60; i++) { p.vx = p.vy = 0; g.update(1 / 60, still); }
+    expect(g.playerLike.hidden).toBe(true);
+  });
+  it('previous structures are re-expressed in a mammal body', () => {
+    const l = buildPlayerLook({ feathers: 2, sail: 2, dplates: 1, scales: 1 }, 10, formFor(10, 'predator'));
+    expect(l.fur).toBeGreaterThanOrEqual(1);
+    expect(l.feathers).toBe(0);
+    expect(l.sail).toBe(0);
+    expect(l.backPlates).toBe(0);
+  });
+  it('a life in era IX can leap into era X', () => {
+    const g = new Game();
+    g.newRun();
+    for (let e = 2; e <= 9; e++) { g.state = 'leap'; g.pendingLeapForm = formFor(e, 'defender'); g.confirmLeap(); }
+    const p = g.player;
+    while (p.mutationCount < p.era.mutationsToLeap) {
+      const offer = generateOffers(p.traits, p.eraIndex, 50).find((o) => o);
+      if (!offer) break;
+      p.addTrait(offer.trait.id);
+    }
+    p.growth = p.era.growthNeeded;
+    expect(g.leapAvailable).toBe(true);
+    g.state = 'playing';
+    g.openLeap();
+    expect(g.leapOptions.every((f) => f.era === 10)).toBe(true);
+    g.confirmLeap(0);
+    expect(p.eraIndex).toBe(10);
+    expect(g.leapAvailable).toBe(false);
+    expect(g.env.river).toBe(true);
   });
 });

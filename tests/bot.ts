@@ -6,16 +6,16 @@ import type { Organism } from '../src/sim/entities';
 export type Strategy = 'predator' | 'defender' | 'opportunist' | 'phototroph' | 'random';
 
 const PREF: Record<Strategy, string[]> = {
-  predator: ['flagellum', 'pseudopods', 'sensory', 'toxin', 'mitochondria', 'tentacles', 'lure', 'colony', 'claws', 'eyes', 'fins', 'jaws', 'muscle', 'electro', 'tailpower', 'tongue', 'ears', 'serrated', 'stride', 'warmblood', 'sickle', 'roar', 'hollow', 'feathers'],
-  defender: ['membrane', 'cilia', 'spines', 'vacuole', 'colony', 'mitochondria', 'toxin', 'carapace', 'ink', 'lateral', 'scales', 'camo', 'shoal', 'skin', 'egg', 'lungs', 'horns', 'frill', 'nesting', 'osteoderms', 'club', 'roar'],
-  opportunist: ['cilia', 'pseudopods', 'gullet', 'mitochondria', 'sensory', 'colony', 'fins', 'filter', 'lateral', 'lobes', 'bladder', 'shoal', 'limbs', 'lungs', 'tongue', 'stride', 'scent', 'warmblood', 'hollow', 'feathers', 'gizzard', 'longneck'],
-  phototroph: ['photosynthesis', 'membrane', 'cilia', 'vacuole', 'symbiosis', 'colony', 'lure', 'fronds', 'filter', 'ink', 'bladder', 'camo', 'scales', 'bask', 'lungs', 'limbs', 'sail', 'nesting', 'frill', 'dplates', 'longneck', 'gizzard', 'roar'],
+  predator: ['flagellum', 'pseudopods', 'sensory', 'toxin', 'mitochondria', 'tentacles', 'lure', 'colony', 'claws', 'eyes', 'fins', 'jaws', 'muscle', 'electro', 'tailpower', 'tongue', 'ears', 'serrated', 'stride', 'warmblood', 'sickle', 'roar', 'hollow', 'feathers', 'scavenger', 'nighteyes', 'coldblood', 'burrowing', 'dwarfism', 'carnassials', 'whiskers', 'endothermy', 'social', 'endurance'],
+  defender: ['membrane', 'cilia', 'spines', 'vacuole', 'colony', 'mitochondria', 'toxin', 'carapace', 'ink', 'lateral', 'scales', 'camo', 'shoal', 'skin', 'egg', 'lungs', 'horns', 'frill', 'nesting', 'osteoderms', 'club', 'roar', 'burrowing', 'torpor', 'coldblood', 'scavenger', 'dwarfism', 'quills', 'social', 'molars', 'hooves'],
+  opportunist: ['cilia', 'pseudopods', 'gullet', 'mitochondria', 'sensory', 'colony', 'fins', 'filter', 'lateral', 'lobes', 'bladder', 'shoal', 'limbs', 'lungs', 'tongue', 'stride', 'scent', 'warmblood', 'hollow', 'feathers', 'gizzard', 'longneck', 'fur', 'omnivore', 'dwarfism', 'burrowing', 'scavenger', 'torpor', 'cognition', 'climbing', 'social', 'whiskers', 'endothermy'],
+  phototroph: ['photosynthesis', 'membrane', 'cilia', 'vacuole', 'symbiosis', 'colony', 'lure', 'fronds', 'filter', 'ink', 'bladder', 'camo', 'scales', 'bask', 'lungs', 'limbs', 'sail', 'nesting', 'frill', 'dplates', 'longneck', 'gizzard', 'roar', 'beak', 'fur', 'dwarfism', 'torpor', 'omnivore', 'burrowing', 'molars', 'hooves', 'endurance', 'social'],
   random: [],
 };
 
 export interface BotResult {
   time: number; cause: string; era: number; mutations: string[]; firstMutation: number; era2: number; era3: number; era4: number; era5: number; era6: number;
-  eaten: number; dna: number; form: string; nanSeen: boolean; frontier: boolean;
+  eaten: number; dna: number; form: string; nanSeen: boolean; frontier: boolean; era9: number; era10: number; growth: number;
 }
 
 /** Simple autopilot used for balance & regression testing. */
@@ -35,7 +35,7 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
   }
   const input: InputState = { mx: 0, my: 0, burst: false, abilities: {} };
   const dt = 1 / 30;
-  let firstMutation = -1, era2 = -1, era3 = -1, era4 = -1, era5 = -1, era6 = -1, nanSeen = false;
+  let firstMutation = -1, era2 = -1, era3 = -1, era4 = -1, era5 = -1, era6 = -1, era9 = -1, era10 = -1, nanSeen = false;
   const tmp: Organism[] = [];
   for (let step = 0; step < maxSeconds / dt; step++) {
     const p = g.player;
@@ -49,7 +49,7 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
       if (firstMutation < 0) firstMutation = g.run.time;
       continue;
     }
-    if (g.state === 'leap') { g.confirmLeap(); if (p.eraIndex === 2) era2 = g.run.time; if (p.eraIndex === 3) era3 = g.run.time; if (p.eraIndex === 4) era4 = g.run.time; if (p.eraIndex === 5) era5 = g.run.time; if (p.eraIndex === 6) era6 = g.run.time; continue; }
+    if (g.state === 'leap') { g.confirmLeap(); if (p.eraIndex === 2) era2 = g.run.time; if (p.eraIndex === 3) era3 = g.run.time; if (p.eraIndex === 4) era4 = g.run.time; if (p.eraIndex === 5) era5 = g.run.time; if (p.eraIndex === 6) era6 = g.run.time; if (p.eraIndex === 9) era9 = g.run.time; if (p.eraIndex === 10) era10 = g.run.time; continue; }
     if (g.state === 'dead') break;
     // steering
     const near = g.world.queryOrganisms(p.x, p.y, p.r * 12, tmp);
@@ -62,6 +62,10 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
         const w = 1 / Math.max(1, d - o.r - p.r);
         fx -= dx / d * w * 60; fy -= dy / d * w * 60;
         if (d - o.r - p.r < p.r * 2) threatClose = true;
+      } else if (o.sp.carrion) {
+        // a carcass is the best meal in the winter
+        const score = d / 4000;
+        if (score < bd) { bd = score; best = o; }
       } else if (g.canEat(o) === 'ok' || (p.stats.engulfRatio > 0 && g.canEat(o, true) === 'ok')) {
         const score = d / (o.sp.energy + o.sp.dna * 3);
         if (score < bd) { bd = score; best = o; }
@@ -75,6 +79,11 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
         if (d < nd) { nd = d; best = n; }
       }
     }
+    // wildfires: keep well clear of the front
+    for (const f of g.env.fires) {
+      const dx = f.x - p.x, dy = f.y - p.y, d = Math.hypot(dx, dy) || 1;
+      if (d < f.r * 2.2) { fx -= dx / d * 3; fy -= dy / d * 3; if (d < f.r * 1.2) threatClose = true; }
+    }
     let mx = fx, my = fy;
     if (best) { const dx = best.x - p.x, dy = best.y - p.y, d = Math.hypot(dx, dy) || 1; mx += dx / d; my += dy / d; }
     // phototrophs drift toward light
@@ -84,7 +93,7 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
     input.mx = mx / l; input.my = my / l;
     input.burst = threatClose && p.energy > 30;
     const ab: Partial<Record<AbilityId, boolean>> = {};
-    if (threatClose) { ab.harden = true; ab.toxin = true; ab.ink = true; ab.roar = true; }
+    if (threatClose) { ab.harden = true; ab.toxin = true; ab.ink = true; ab.roar = true; ab.burrow = true; }
     ab.tongue = Math.random() < 0.05;
     if (best && 'sp' in best && Math.hypot(best.x - p.x, best.y - p.y) < p.r * 4) ab.strike = Math.random() < 0.1;
     if (best && 'sp' in best) ab.engulf = Math.random() < 0.05;
@@ -97,6 +106,6 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
   return {
     time: Math.round(g.run.time), cause: g.state === 'dead' ? g.run.cause : 'alive', era: p.eraIndex,
     mutations: Object.entries(p.traits).map(([k, v]) => `${k}${v > 1 ? v : ''}`), firstMutation: Math.round(firstMutation), era2: Math.round(era2), era3: Math.round(era3), era4: Math.round(era4), era5: Math.round(era5), era6: Math.round(era6),
-    eaten: g.run.eaten, dna: g.run.dna, form: p.form.name, nanSeen, frontier: g.run.milestones.includes('frontier'),
+    eaten: g.run.eaten, dna: g.run.dna, form: p.form.name, nanSeen, frontier: g.run.milestones.includes('frontier'), era9: Math.round(era9), era10: Math.round(era10), growth: Math.round(p.growthFrac * 100),
   };
 }

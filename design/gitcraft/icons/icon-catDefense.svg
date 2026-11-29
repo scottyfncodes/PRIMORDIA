@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
+  <title>catDefense</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <path id="catDefense" d="M12 3 L19 6 L19 11.5 C19 15.9 16 19.3 12 21 C8 19.3 5 15.9 5 11.5 L5 6 Z" fill="none" stroke="#e8fffa" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <line id="catDefense-2" data-name="catDefense" x1="12" y1="7.5" x2="12" y2="16.5" fill="none" stroke="#e8fffa" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

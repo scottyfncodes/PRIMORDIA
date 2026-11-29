@@ -1,4 +1,5 @@
 import { drawOrganism } from '../render/organismDraw';
+import { isTetrapod } from '../render/tetrapod';
 import type { Look } from '../render/look';
 
 /** Small animated organism previews for menus (evolution chamber, codex, leap). */
@@ -29,7 +30,7 @@ export class PreviewCanvas {
     // shift so trailing flagella / tentacles (or leading claws) stay in frame
     const tail = animal ? (this.look.claws || this.look.receptors ? -r * 0.3 : 0) : this.look.flagella || this.look.tentacles ? r * 0.55 : 0;
     const a = this.angle;
-    drawOrganism(ctx, this.look, w / 2 + Math.cos(a) * tail, h / 2 + Math.sin(a) * tail, r, { seed: 2.1, t, speed, angle: this.angle + Math.sin(t * 0.4) * 0.15, detail: 1, glowScale: 0.5 });
+    drawOrganism(ctx, this.look, w / 2 + Math.cos(a) * tail, h / 2 + Math.sin(a) * tail, r, { seed: 2.1, t, speed, angle: this.angle + Math.sin(t * 0.4) * 0.15, detail: 1, glowScale: 0.5, ground: isTetrapod(this.look) ? 1 : 0 });
   }
 }
 

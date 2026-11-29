@@ -18,7 +18,7 @@ export interface Playthrough { strategy: Strategy; seed: number; startEra: numbe
 
 type Patched = { __pt?: boolean };
 let src = 'other';
-function patch() {
+export function patchDnaSources() {
   const P = Game.prototype as unknown as Record<string, (...a: unknown[]) => unknown> & Patched;
   if (P.__pt) return;
   P.__pt = true;
@@ -36,7 +36,7 @@ function patch() {
 }
 
 export function playthrough(strategy: Strategy, seconds: number, seed: number, startEra = 1): Playthrough {
-  patch();
+  patchDnaSources();
   const eras: EraMetrics[] = [];
   let cur: EraMetrics | null = null;
   let lastHp = -1, lastEaten = 0, lastEggs = 0;

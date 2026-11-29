@@ -1,0 +1,6 @@
+{
+ "max_stage_median_s": 1800,
+ "min_completion_rate": 0.5,
+ "max_strategy_spread": 4,
+ "max_stuck_lives": 2
+}

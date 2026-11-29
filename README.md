@@ -39,6 +39,34 @@ npm run build    # typecheck + production build to dist/
 PLAYTHROUGH=1 PT_STRATS=defender,phototroph PT_SEEDS=3 PT_SECONDS=14400 PT_ERA=1 PT_OUT=runs.jsonl npx vitest run tests/playthrough.test.ts
 ```
 
+### Automated playthroughs with GITCRAFT TestCraft
+
+`tests/trace.test.ts` writes one autopilot life as a GITCRAFT playthrough trace (v1) when `PT_OUT` is set:
+
+```bash
+PT_STRATEGY=defender PT_SEED=11 PT_SECONDS=14400 PT_OUT=life.jsonl node_modules/.bin/vitest run tests/trace.test.ts
+```
+
+GITCRAFT's `testcraft_playthroughs` runs it for every strategy × seed and reports, per era:
+- how many lives reach and finish the era, and how long that takes;
+- DNA income by source, and time spent low on energy;
+- causes of death, lives stuck in an era, and stalls.
+
+Request:
+
+```json
+{"project": ".", "command": ["node_modules/.bin/vitest", "run", "tests/trace.test.ts"],
+ "strategies": ["predator", "defender", "opportunist", "phototroph"], "seeds": [11, 23], "seconds": 14400,
+ "low": {"energy": 0.2}, "thresholds": "tests/playthrough.thresholds.json", "determinism": true}
+```
+
+PRIMORDIA keeps its own parts here:
+- the autopilot and its strategies, in `tests/bot.ts`;
+- its idea of progress through an era: half growth, half the mutations still needed to leap;
+- its diagnostic limits, in `tests/playthrough.thresholds.json`.
+
+GITCRAFT only reads the traces. These are simulated lives: a diagnostic instrument for pacing and dead ends, not a substitute for playing the game.
+
 ## Architecture
 | Layer | Path | Notes |
 |---|---|---|

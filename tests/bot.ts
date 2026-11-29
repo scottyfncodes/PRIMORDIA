@@ -19,8 +19,8 @@ export interface BotResult {
 }
 
 /** Simple autopilot used for balance & regression testing. */
-/** `hook` is called after every simulation step (used by the playthrough metrics in tests/playthrough.ts). */
-export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEra = 1, hook?: (g: Game, dt: number) => void): BotResult {
+/** `hook` is called after every simulation step (used by the playthrough metrics in tests/playthrough.ts); returning true ends the life there. */
+export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEra = 1, hook?: (g: Game, dt: number) => boolean | void): BotResult {
   let s = seed;
   Math.random = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const g = new Game();
@@ -101,7 +101,7 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
     if (Math.random() < 0.01) ab.pulse = true;
     input.abilities = ab;
     g.update(dt, input);
-    hook?.(g, dt);
+    if (hook?.(g, dt)) break;
     g.events.length = 0; // the game's own loop consumes these every frame (main.ts)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.energy) || !Number.isFinite(p.r)) { nanSeen = true; break; }
   }

@@ -5,7 +5,8 @@ import { patchDnaSources } from './playthrough';
 
 /**
  * One autopilot life as a GITCRAFT playthrough trace (v1, JSONL; see GITCRAFT docs/studio.md, testcraft_playthroughs).
- * Stages are eras. `progress` is PRIMORDIA's own measure of how far through an era the life is: half growth, half the
+ * Stages are eras. A life is complete when it is fully grown in the last playable era (the game's own `frontier`
+ * milestone); the trace ends there. `progress` is PRIMORDIA's own measure of how far through an era the life is: half growth, half the
  * mutations still needed to leap. The autopilot (tests/bot.ts) and its strategies stay here; GITCRAFT only reads the trace.
  * Simulated evidence: the bot is a probe, not the player the game is tuned for.
  */
@@ -15,7 +16,7 @@ export function trace(strategy: Strategy, seconds: number, seed: number, startEr
   patchDnaSources();
   const out: Record<string, unknown>[] = [{ type: 'run', game: 'primordia', strategy, seed, limit_s: seconds, start_era: startEra }];
   const r1 = (x: number) => Math.round(x * 10) / 10, r3 = (x: number) => Math.round(x * 1000) / 1000;
-  let era = -1, m0 = 0, next = 0, traits = -1, eggs = 0;
+  let era = -1, m0 = 0, next = 0, traits = -1, eggs = 0, frontier = -1;
   let dna: Record<string, number> = {};
   const flush = (t: number) => { for (const [source, amount] of Object.entries(dna)) if (amount > 0) out.push({ type: 'gain', t: r1(t), resource: 'dna', amount: r3(amount), source }); dna = {}; };
   const res = runBot(strategy, seconds, seed, startEra, (g: Game) => {
@@ -40,9 +41,11 @@ export function trace(strategy: Strategy, seconds: number, seed: number, startEr
       out.push({ type: 'sample', t: r1(t), progress: r3(progress), alive: g.state !== 'dead',
                  resources: { energy: r3(p.energy / p.maxEnergy), hp: r3(p.hp / p.maxHp), dna: r1(p.dna) } });
     }
+    if (g.run.milestones.includes('frontier')) { frontier = t; return true; }
   });
-  flush(res.time);
+  const t = Math.max(frontier >= 0 ? frontier : res.time, ...out.map((o) => (typeof o.t === 'number' ? o.t : 0)));
+  flush(t);
   const died = res.cause !== 'alive';
-  out.push({ type: 'end', t: Math.max(res.time, ...out.map((o) => (typeof o.t === 'number' ? o.t : 0))), outcome: died ? 'died' : 'timeout', ...(died ? { cause: res.cause } : {}) });
+  out.push({ type: 'end', t: r1(t), outcome: died ? 'died' : frontier >= 0 ? 'completed' : 'timeout', ...(died ? { cause: res.cause } : {}) });
   return out.map((o) => JSON.stringify(o));
 }

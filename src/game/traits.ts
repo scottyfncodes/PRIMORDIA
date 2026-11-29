@@ -5,7 +5,7 @@ import type { Look } from '../render/look';
  * AND the organism Look (visuals) at every level, so evolution is always
  * both visible and functional.
  */
-export type AbilityId = 'engulf' | 'harden' | 'pulse' | 'toxin' | 'strike' | 'ink' | 'tongue' | 'roar';
+export type AbilityId = 'engulf' | 'harden' | 'pulse' | 'toxin' | 'strike' | 'ink' | 'tongue' | 'roar' | 'burrow';
 export type Archetype = 'predator' | 'defender' | 'opportunist' | 'phototroph';
 export type TraitCategory = 'Locomotion' | 'Feeding' | 'Defense' | 'Senses' | 'Metabolism' | 'Colonial';
 
@@ -63,6 +63,29 @@ export interface Stats {
   extraLives: number;
   /** energy per second basking in sunlight on land */
   bask: number;
+  /** ── Era IX/X ── */
+  /** 0..1 how well the body holds its heat in the impact winter (negative: the cold bites harder) */
+  insulation: number;
+  /** feeding rate on carrion (fallen giants) */
+  scavenge: number;
+  /** Burrow duration multiplier; `burrowFeed`: dig up roots and grubs while dug in */
+  burrowMult: number;
+  burrowFeed: boolean;
+  /** 0..1 metabolic drain saved while holding still; `hibernate`: heal while resting even when hungry */
+  torpor: number;
+  hibernate: boolean;
+  /** body size multiplier for the era (miniaturisation) */
+  sizeK: number;
+  /** starvation damage multiplier */
+  starveK: number;
+  /** share of the energy cost of moving that is saved (endurance running) */
+  runEfficiency: number;
+  /** 0: none; 1+: climbs in forest (hidden from ground hunters, finds fruit); value = fruit multiplier */
+  climb: number;
+  /** DNA gain multiplier (cognition) */
+  dnaMult: number;
+  /** extra evolution offers shown */
+  extraOffers: number;
   abilities: AbilityId[];
 }
 
@@ -109,6 +132,18 @@ export const baseStats = (): Stats => ({
   breathDrain: 0.1,
   extraLives: 0,
   bask: 0,
+  insulation: 0,
+  scavenge: 1,
+  burrowMult: 1,
+  burrowFeed: false,
+  torpor: 0,
+  hibernate: false,
+  sizeK: 1,
+  starveK: 1,
+  runEfficiency: 0,
+  climb: 0,
+  dnaMult: 1,
+  extraOffers: 0,
   abilities: [],
 });
 
@@ -131,6 +166,8 @@ export interface TraitDef {
   excludes?: string[];
   archetype: Partial<Record<Archetype, number>>;
   ability?: AbilityId;
+  /** a big-bodied specialisation: costly to keep alive through the impact winter (Era IX) */
+  specialized?: boolean;
   apply: (s: Stats, level: number) => void;
   look: (l: Look, level: number) => void;
 }
@@ -590,6 +627,7 @@ export const TRAITS: TraitDef[] = [
   // ───────────── ERA VII ─────────────
   T({
     id: 'sail', name: 'Dorsal Sail', icon: '◭', category: 'Metabolism', era: 7,
+    specialized: true,
     bio: 'Long spines along the back grow a web of skin full of blood vessels: a solar panel that warms you at dawn.',
     levels: [
       { name: 'Dorsal Sail', cost: 380, pros: ['Bask in the sun 60% faster', 'Draw a little energy from light anywhere'], cons: ['Easier for hunters to spot (+15%)'] },
@@ -601,6 +639,7 @@ export const TRAITS: TraitDef[] = [
   }),
   T({
     id: 'horns', name: 'Brow Horns', icon: '⋏', category: 'Defense', era: 7,
+    specialized: true,
     bio: 'Bony cores sheathed in keratin sprout above the eyes. A charge with these behind it is not something to stand in front of.',
     levels: [
       { name: 'Brow Horns', cost: 360, pros: ['Ramming deals heavy damage', 'Hunters think twice (+35% deterrence)'], cons: ['−5% top speed'] },
@@ -644,6 +683,7 @@ export const TRAITS: TraitDef[] = [
   }),
   T({
     id: 'frill', name: 'Neck Frill', icon: '❂', category: 'Defense', era: 7,
+    specialized: true,
     bio: 'A fan of skin around the neck that flares when threatened: suddenly you look twice your size.',
     levels: [
       { name: 'Neck Frill', cost: 340, pros: ['Hunters often break off the chase (+30% deterrence)', 'More time to react to strikes'], cons: ['+4% metabolism'] },
@@ -679,11 +719,11 @@ export const TRAITS: TraitDef[] = [
     id: 'feathers', name: 'Feathers', icon: '❧', category: 'Metabolism', era: 8,
     bio: 'Scales fray into filaments, and filaments into down. A coat that holds your own heat in, whatever the weather.',
     levels: [
-      { name: 'Downy Coat', cost: 480, pros: ['−12% metabolic drain', 'No penalty in darkness or cold'], cons: ['Easier for hunters to spot (+8%)'] },
+      { name: 'Downy Coat', cost: 480, pros: ['−12% metabolic drain', 'No penalty in darkness or cold', 'Holds off the winter cold (half as much drain)'], cons: ['Easier for hunters to spot (+8%)'] },
       { name: 'Display Plumes', cost: 580, pros: ['Hunters often break off the chase (+25% deterrence)', 'Burst 20% stronger'], cons: ['Easier for hunters to spot (+12%)'] },
     ],
     archetype: { opportunist: 2, predator: 1 },
-    apply: (s, lv) => { s.metabolism *= 0.88; s.darkPenalty = 1; s.detectability *= lv >= 2 ? 1.2 : 1.08; if (lv >= 2) { s.predatorDeter = Math.min(0.9, s.predatorDeter + 0.25); s.burstPower *= 1.2; } },
+    apply: (s, lv) => { s.metabolism *= 0.88; s.darkPenalty = 1; s.insulation = Math.max(s.insulation, lv >= 2 ? 0.65 : 0.5); s.detectability *= lv >= 2 ? 1.2 : 1.08; if (lv >= 2) { s.predatorDeter = Math.min(0.9, s.predatorDeter + 0.25); s.burstPower *= 1.2; } },
     look: (l, lv) => { l.feathers = Math.max(l.feathers || 0, lv); },
   }),
   T({
@@ -700,6 +740,7 @@ export const TRAITS: TraitDef[] = [
   }),
   T({
     id: 'club', name: 'Tail Club', icon: '⚈', category: 'Defense', era: 8,
+    specialized: true,
     bio: 'The last vertebrae of the tail fuse inside a knob of solid bone. Swung at knee height, it breaks legs.',
     levels: [
       { name: 'Tail Club', cost: 470, pros: ['Anything that bites you is struck hard', 'Hunters think twice (+30% deterrence)'], cons: ['−4% top speed'] },
@@ -711,6 +752,7 @@ export const TRAITS: TraitDef[] = [
   }),
   T({
     id: 'osteoderms', name: 'Bone Armour', icon: '⬣', category: 'Defense', era: 8,
+    specialized: true,
     bio: 'Plates of bone grow inside the skin itself, row upon row, until the back is a pavement no tooth can find a seam in.',
     levels: [
       { name: 'Bone Armour', cost: 460, pros: ['−20% damage taken', '+15% integrity'], cons: ['−6% top speed'] },
@@ -734,6 +776,7 @@ export const TRAITS: TraitDef[] = [
   }),
   T({
     id: 'dplates', name: 'Dorsal Plates', icon: '◮', category: 'Metabolism', era: 8,
+    specialized: true,
     bio: 'Tall blades of bone along the spine, wrapped in skin thick with blood vessels. Turned to the sun they warm you; flushed red they warn.',
     levels: [
       { name: 'Dorsal Plates', cost: 470, pros: ['Bask in the sun 70% faster', 'Draw energy from light anywhere', 'Hunters think twice (+20% deterrence)'], cons: ['Easier for hunters to spot (+10%)'] },
@@ -757,6 +800,7 @@ export const TRAITS: TraitDef[] = [
   }),
   T({
     id: 'longneck', name: 'Long Neck', icon: '↟', category: 'Feeding', era: 8,
+    specialized: true,
     bio: 'A dozen stretched vertebrae carry a small head to food that nothing else can reach, without taking a single step.',
     levels: [
       { name: 'Long Neck', cost: 460, pros: ['Much wider nutrient pull', '+20% energy from nutrients', 'See further'], cons: ['Slower to turn (−15%)'] },
@@ -774,6 +818,220 @@ export const TRAITS: TraitDef[] = [
     archetype: { opportunist: 2, phototroph: 1 },
     apply: (s) => { s.digestion *= 1.22; s.shellBreaker = true; s.speed *= 0.97; },
     look: (l) => { l.mottled = true; },
+  }),
+  // ───────────── ERA IX ─────────────
+  T({
+    id: 'fur', name: 'Fur', icon: '≈', category: 'Metabolism', era: 9,
+    bio: 'Scales give way to hair: a coat of keratin threads that traps a layer of warm air against the skin. In a world without sunlight, it is the difference between sleeping and freezing.',
+    levels: [
+      { name: 'Fur Coat', cost: 520, pros: ['Shrugs off most of the winter cold', '−8% metabolic drain'], cons: ['Heat and fire hurt 20% more'] },
+      { name: 'Dense Underfur', cost: 620, pros: ['The cold no longer drains you at all', 'Heal 30% faster'], cons: ['Heat and fire hurt 20% more again'] },
+    ],
+    archetype: { opportunist: 2, phototroph: 1, defender: 0.5 },
+    excludes: ['coldblood'],
+    apply: (s, lv) => { s.insulation = Math.max(s.insulation, lv >= 2 ? 1 : 0.7); s.metabolism *= 0.92; s.heatResist -= lv >= 2 ? 0.4 : 0.2; if (lv >= 2) s.regen *= 1.3; },
+    look: (l, lv) => { l.fur = Math.max(l.fur || 0, lv); },
+  }),
+  T({
+    id: 'burrowing', name: 'Digging Claws', icon: '⛏', category: 'Defense', era: 9,
+    bio: 'Broad forefeet tipped with spade-like claws. When the sky burned, the animals that lived were the ones already underground.',
+    levels: [
+      { name: 'Digging Claws', cost: 540, pros: ['BURROW ability: dig in, vanish from hunters and sit out fire and cold', 'Burns energy at a third of the rate while dug in'], cons: ['−4% top speed'] },
+      { name: 'Burrow Network', cost: 640, pros: ['Stay dug in 60% longer', 'Unearth roots and grubs while dug in'], cons: ['+5% metabolism'] },
+    ],
+    archetype: { defender: 2, opportunist: 1.5 },
+    ability: 'burrow',
+    apply: (s, lv) => { if (!s.abilities.includes('burrow')) s.abilities.push('burrow'); s.speed *= 0.96; if (lv >= 2) { s.burrowMult = 1.6; s.burrowFeed = true; s.metabolism *= 1.05; } },
+    look: (l) => { l.diggers = true; },
+  }),
+  T({
+    id: 'scavenger', name: 'Carrion Gut', icon: '☍', category: 'Feeding', era: 9,
+    bio: 'Stomach acid strong enough to dissolve bone, and gut flora that shrug off rot. For a few hungry years the dead feed the living.',
+    levels: [
+      { name: 'Carrion Gut', cost: 500, pros: ['Feed on fallen giants twice as fast', 'Tainted meat can no longer poison you'], cons: ['Hunters smell you more easily (+8%)'] },
+      { name: 'Bone-Cracking Jaws', cost: 600, pros: ['Scavenging yields 40% more', '+12% energy from everything you eat'], cons: ['+5% metabolism'] },
+    ],
+    archetype: { predator: 1.5, opportunist: 1.5 },
+    apply: (s, lv) => { s.scavenge *= lv >= 2 ? 2.8 : 2; s.toxicImmune = true; s.detectability *= 1.08; if (lv >= 2) { s.digestion *= 1.12; s.metabolism *= 1.05; } },
+    look: (l, lv) => { l.jaw = Math.max(l.jaw || 0, lv >= 2 ? 2 : 1); l.snout = (l.snout ?? 0.5) + 0.1; },
+  }),
+  T({
+    id: 'omnivore', name: 'Generalist Teeth', icon: '✣', category: 'Feeding', era: 9,
+    bio: 'Incisors to nip, canines to grip, cheek teeth to grind. A mouth that can make a meal of a seed, a beetle, an egg or a carcass.',
+    levels: [
+      { name: 'Omnivore', cost: 480, pros: ['+15% energy from everything', '+25% from seeds, scraps and nutrients'], cons: ['Swallows slightly smaller prey'] },
+    ],
+    archetype: { opportunist: 2.5, phototroph: 0.5 },
+    apply: (s) => { s.digestion *= 1.15; s.nutrientMult *= 1.25; s.eatRatio -= 0.03; },
+    look: (l) => { l.snout = (l.snout ?? 0.5) + 0.15; l.whiskers = true; },
+  }),
+  T({
+    id: 'torpor', name: 'Torpor', icon: '☾', category: 'Metabolism', era: 9,
+    bio: 'The body lets its fire burn low: heart slows, temperature drops, and a day costs what an hour used to.',
+    levels: [
+      { name: 'Torpor', cost: 500, pros: ['Holding still cuts metabolic drain by 60%'], cons: ['Slow to get going (−10% acceleration)'] },
+      { name: 'Hibernation', cost: 600, pros: ['Holding still cuts drain by 75%', 'Heal while resting, even when hungry'], cons: ['−5% top speed'] },
+    ],
+    archetype: { defender: 1.5, phototroph: 1.5 },
+    apply: (s, lv) => { s.torpor = lv >= 2 ? 0.75 : 0.6; s.accel *= 0.9; if (lv >= 2) { s.hibernate = true; s.speed *= 0.95; } },
+    look: (l, lv) => { l.girth = (l.girth ?? 1) + 0.06 * lv; },
+  }),
+  T({
+    id: 'dwarfism', name: 'Small Body', icon: '⦁', category: 'Locomotion', era: 9,
+    bio: 'Nothing larger than a dog survived the impact on land. Smaller bodies need less food, hide in smaller places, and breed faster.',
+    levels: [
+      { name: 'Miniaturisation', cost: 520, pros: ['Body 12% smaller: −15% metabolic drain', 'Harder to spot (−15%)', '+8% top speed'], cons: ['Swallows only smaller prey'] },
+      { name: 'Shrew Scale', cost: 600, pros: ['10% smaller still: −12% more drain', 'Hunters often overlook you (+15% deterrence)'], cons: ['−15% integrity'] },
+    ],
+    archetype: { opportunist: 2, phototroph: 1, predator: 0.5 },
+    apply: (s, lv) => { s.sizeK *= 0.88; s.metabolism *= 0.85; s.detectability *= 0.85; s.speed *= 1.08; if (lv >= 2) { s.sizeK *= 0.9; s.metabolism *= 0.88; s.predatorDeter = Math.min(0.9, s.predatorDeter + 0.15); s.maxHp *= 0.85; } },
+    look: (l, lv) => { l.girth = (l.girth ?? 1) - 0.04 * lv; },
+  }),
+  T({
+    id: 'nighteyes', name: 'Night Eyes', icon: '◕', category: 'Senses', era: 9,
+    bio: 'Big pupils and a retina packed with rods. Our ancestors spent a hundred million years in the dark; the dark after the impact was nothing new.',
+    levels: [
+      { name: 'Night Eyes', cost: 520, pros: ['See much further in darkness and ash', 'Hunters show at the edge of the screen'], cons: ['+4% metabolism'] },
+      { name: 'Mirror Retina', cost: 600, pros: ['Hunters take 30% longer to strike'], cons: ['+3% metabolism'] },
+    ],
+    archetype: { predator: 1.5, opportunist: 1 },
+    apply: (s, lv) => { s.vision += 0.5; s.sense = Math.max(s.sense, 14); s.darkPenalty = 1; s.metabolism *= 1.04; if (lv >= 2) { s.reaction *= 1.3; s.metabolism *= 1.03; } },
+    look: (l, lv) => { l.eyes = Math.max(l.eyes || 0, 2); l.eyeSize = 1.3 + 0.15 * lv; },
+  }),
+  T({
+    id: 'beak', name: 'Seed Beak', icon: '◁', category: 'Feeding', era: 9,
+    bio: 'A toothless bill of keratin, light and endlessly regrowing. Seeds lay dormant in the soil through the fire and the dark; the birds that could crack them lived.',
+    levels: [
+      { name: 'Seed Beak', cost: 480, pros: ['+35% energy from seeds and nutrients', 'Cracks shelled prey'], cons: ['Strikes deal 15% less damage'] },
+    ],
+    archetype: { phototroph: 2.5, opportunist: 1 },
+    apply: (s) => { s.nutrientMult *= 1.35; s.shellBreaker = true; s.strikeDamage *= 0.85; },
+    look: (l) => { l.beak = true; },
+  }),
+  T({
+    id: 'coldblood', name: 'Slow Metabolism', icon: '❄', category: 'Metabolism', era: 9,
+    bio: 'A crocodile can go a year between meals. When the food chain collapsed, the animals that needed the least were the ones left standing.',
+    levels: [
+      { name: 'Cold-Blooded Patience', cost: 480, pros: ['−30% metabolic drain', 'Starvation hurts half as fast'], cons: ['−10% top speed', 'The winter cold bites harder'] },
+    ],
+    archetype: { defender: 1.5, predator: 1.5 },
+    excludes: ['fur', 'warmblood', 'endothermy'],
+    apply: (s) => { s.metabolism *= 0.7; s.starveK *= 0.5; s.speed *= 0.9; s.insulation -= 0.25; },
+    look: (l) => { l.mottled = true; l.scales = true; },
+  }),
+  // ───────────── ERA X ─────────────
+  T({
+    id: 'molars', name: 'Grinding Molars', icon: '⩩', category: 'Feeding', era: 10,
+    bio: 'Cheek teeth with cusps that interlock like millstones. Leaves, stems and seeds are ground to a paste before they are swallowed, and nothing is wasted.',
+    levels: [
+      { name: 'Grinding Molars', cost: 560, pros: ['+25% energy from plants and nutrients', '+10% from everything'], cons: ['Strikes deal 10% less damage'] },
+      { name: 'High-Crowned Teeth', cost: 660, pros: ['+20% more from plants and nutrients', 'Teeth that never wear out: +10% integrity'], cons: ['+4% metabolism'] },
+    ],
+    archetype: { phototroph: 2.5, defender: 1 },
+    apply: (s, lv) => { s.nutrientMult *= 1.25; s.digestion *= 1.1; s.strikeDamage *= 0.9; if (lv >= 2) { s.nutrientMult *= 1.2; s.maxHp *= 1.1; s.metabolism *= 1.04; } },
+    look: (l) => { l.jaw = Math.max(l.jaw || 0, 1); l.head = (l.head ?? 0.5) + 0.05; },
+  }),
+  T({
+    id: 'carnassials', name: 'Carnassial Teeth', icon: '⋈', category: 'Feeding', era: 10,
+    bio: 'Two cheek teeth that pass each other like the blades of shears. Every true meat-eater of the mammal age is built around them.',
+    levels: [
+      { name: 'Carnassial Teeth', cost: 600, pros: ['STRIKE ability (if you lack one)', 'Strikes deal +60% damage'], cons: ['+6% metabolism'] },
+      { name: 'Bone-Crusher', cost: 700, pros: ['Strikes deal +40% more damage', 'Seize larger prey'], cons: ['+6% metabolism'] },
+    ],
+    archetype: { predator: 3 },
+    ability: 'strike',
+    apply: (s, lv) => { if (!s.abilities.includes('strike')) s.abilities.push('strike'); s.strikeDamage *= lv >= 2 ? 2.25 : 1.6; s.metabolism *= lv >= 2 ? 1.12 : 1.06; if (lv >= 2) s.strikeRatio += 0.15; },
+    look: (l) => { l.jaw = 2; l.serrated = true; },
+  }),
+  T({
+    id: 'endothermy', name: 'Warm-Blooded Heart', icon: '♥', category: 'Metabolism', era: 10,
+    bio: 'Four chambers keep rich and spent blood apart, and the body burns its fuel hot and steady. Endurance, speed and a fever against the cold.',
+    levels: [
+      { name: 'Warm-Blooded Heart', cost: 580, pros: ['+12% top speed', 'Heal 50% faster', 'Holds off the cold'], cons: ['+12% metabolism'] },
+      { name: 'Four-Chambered Heart', cost: 680, pros: ['Burst costs 25% less', '+15% acceleration'], cons: ['+6% metabolism'] },
+    ],
+    archetype: { predator: 1.5, opportunist: 1.5 },
+    excludes: ['coldblood'],
+    apply: (s, lv) => { s.speed *= 1.12; s.regen *= 1.5; s.insulation = Math.max(s.insulation, 0.6); s.metabolism *= 1.12; if (lv >= 2) { s.burstCost *= 0.75; s.accel *= 1.15; s.metabolism *= 1.06; } },
+    look: (l) => { l.fur = Math.max(l.fur || 0, 1); },
+  }),
+  T({
+    id: 'endurance', name: 'Endurance Runner', icon: '⇶', category: 'Locomotion', era: 10,
+    bio: 'Springy tendons store each stride and give it back. Not the fastest animal on the plain, but the last one still running.',
+    levels: [
+      { name: 'Endurance Runner', cost: 560, pros: ['Running costs 40% less energy', 'Burst costs 30% less'], cons: ['−8% integrity'] },
+      { name: 'Long Legs', cost: 660, pros: ['+12% top speed on land'], cons: ['Slower to turn (−10%)'] },
+    ],
+    archetype: { opportunist: 2, phototroph: 1.5, predator: 1 },
+    apply: (s, lv) => { s.runEfficiency = Math.max(s.runEfficiency, 0.4); s.burstCost *= 0.7; s.maxHp *= 0.92; if (lv >= 2) { s.landSpeed *= 1.12; s.turn *= 0.9; } },
+    look: (l, lv) => { l.legLen = (l.legLen || 0.6) + 0.1 * lv; },
+  }),
+  T({
+    id: 'hooves', name: 'Hooves', icon: '∩', category: 'Locomotion', era: 10,
+    bio: 'The animal stands on the tips of its toes, each wrapped in a cup of horn. Built for hard ground, long distances and a kick nothing forgets.',
+    levels: [
+      { name: 'Hooves', cost: 540, pros: ['+12% top speed', 'A kick: anything that bites you is struck'], cons: ['Turns 10% wider'] },
+    ],
+    archetype: { phototroph: 2, defender: 1 },
+    excludes: ['climbing'],
+    apply: (s) => { s.speed *= 1.12; s.contactDamage = Math.max(s.contactDamage, 60); s.turn *= 0.9; },
+    look: (l) => { l.hooves = true; },
+  }),
+  T({
+    id: 'climbing', name: 'Grasping Hands', icon: '✋', category: 'Locomotion', era: 10,
+    bio: 'Long fingers, nails instead of claws and a thumb that closes against them. Up in the branches there is fruit, and very little that can follow.',
+    levels: [
+      { name: 'Grasping Hands', cost: 580, pros: ['In forest you climb out of reach: hunters lose you', 'Find fruit in the canopy (energy while among trees)'], cons: ['−6% top speed in the open'] },
+      { name: 'Opposable Thumbs', cost: 680, pros: ['Fruit is 60% richer', '+12% energy from food'], cons: ['+4% metabolism'] },
+    ],
+    archetype: { opportunist: 2.5, phototroph: 1 },
+    excludes: ['hooves'],
+    apply: (s, lv) => { s.climb = lv >= 2 ? 1.6 : 1; s.speed *= 0.94; if (lv >= 2) { s.digestion *= 1.12; s.metabolism *= 1.04; } },
+    look: (l) => { l.primate = true; l.tail = (l.tail ?? 1) + 0.25; },
+  }),
+  T({
+    id: 'whiskers', name: 'Keen Senses', icon: '⁘', category: 'Senses', era: 10,
+    bio: 'Whiskers that feel the air move, a nose with a billion receptors and ears that swivel to a twig breaking. The world arrives before it can be seen.',
+    levels: [
+      { name: 'Whiskers & Keen Nose', cost: 540, pros: ['Sense hunters and carrion beyond the screen', 'Hunters take 20% longer to strike'], cons: ['+4% metabolism'] },
+      { name: 'Binocular Vision', cost: 640, pros: ['See further', 'Strikes seize 10% larger prey'], cons: ['+4% metabolism'] },
+    ],
+    archetype: { predator: 1.5, opportunist: 1.5 },
+    apply: (s, lv) => { s.sense = Math.max(s.sense, 16); s.reaction *= 1.2; s.metabolism *= 1.04; if (lv >= 2) { s.vision += 0.3; s.strikeRatio += 0.1; s.metabolism *= 1.04; } },
+    look: (l, lv) => { l.whiskers = true; l.pinna = (l.pinna ?? 0.4) + 0.15 * lv; },
+  }),
+  T({
+    id: 'social', name: 'Social Bonds', icon: '⚇', category: 'Colonial', era: 10,
+    bio: 'Mothers that nurse, young that stay, and families that become herds and packs. Many eyes, shared food and a crowd for a predator to break against.',
+    levels: [
+      { name: 'Family Group', cost: 600, pros: ['Two kin travel with you, gathering food and taking hits for you', 'Hunters think twice (+15% deterrence)'], cons: ['+6% metabolism'] },
+      { name: 'Herd & Pack', cost: 700, pros: ['Two more kin', 'Many eyes: hunters take 25% longer to strike'], cons: ['+6% metabolism'] },
+    ],
+    archetype: { defender: 1.5, opportunist: 1, predator: 1, phototroph: 1 },
+    apply: (s, lv) => { s.satellites += 2 * lv; s.predatorDeter = Math.min(0.9, s.predatorDeter + 0.15); s.metabolism *= lv >= 2 ? 1.12 : 1.06; if (lv >= 2) s.reaction *= 1.25; },
+    look: (l, lv) => { l.social = lv; },
+  }),
+  T({
+    id: 'cognition', name: 'Larger Brain', icon: '❍', category: 'Senses', era: 10,
+    bio: 'A folded neocortex: more surface, more connections, more memory of where the fruit was last year and which shadows mean danger.',
+    levels: [
+      { name: 'Neocortex', cost: 620, pros: ['Learn faster: +20% DNA from everything', 'See one more option when you evolve'], cons: ['+8% metabolism'] },
+      { name: 'Problem Solving', cost: 720, pros: ['+15% more DNA', 'Hunters take 15% longer to strike'], cons: ['+6% metabolism'] },
+    ],
+    archetype: { opportunist: 2, predator: 1, phototroph: 0.5, defender: 0.5 },
+    apply: (s, lv) => { s.dnaMult *= 1.2; s.extraOffers = 1; s.metabolism *= 1.08; if (lv >= 2) { s.dnaMult *= 1.15; s.reaction *= 1.15; s.metabolism *= 1.06; } },
+    look: (l, lv) => { l.head = (l.head ?? 0.5) + 0.05 * lv; },
+  }),
+  T({
+    id: 'quills', name: 'Defensive Quills', icon: '⋇', category: 'Defense', era: 10,
+    bio: 'Hairs thickened into hollow, barbed spines that come away in whatever touches them. A mouthful of quills is a lesson a hunter learns once.',
+    levels: [
+      { name: 'Defensive Quills', cost: 560, pros: ['Anything that bites you is impaled', 'Hunters think twice (+25% deterrence)', 'Spiny prey can no longer hurt you'], cons: ['−5% top speed'] },
+      { name: 'Barbed Quills', cost: 660, pros: ['Impale far harder', '−10% damage taken'], cons: ['−4% top speed'] },
+    ],
+    archetype: { defender: 3 },
+    apply: (s, lv) => { s.contactDamage = Math.max(s.contactDamage, lv >= 2 ? 140 : 90); s.predatorDeter = Math.min(0.9, s.predatorDeter + 0.25); s.spinyImmune = true; s.speed *= lv >= 2 ? 0.91 : 0.95; if (lv >= 2) s.damageTaken *= 0.9; },
+    look: (l, lv) => { l.quills = lv; },
   }),
 ];
 
@@ -795,6 +1053,13 @@ export function deriveStats(traits: TraitLevels, eraIndex = 1): Stats {
   if (eraIndex >= 7) {
     s.breathDrain *= 0.2;
     s.landSpeed = Math.max(s.landSpeed, 0.95);
+  }
+  // Era IX on: the survivors are small, and small bodies burn less. A lineage's whole history of armour and
+  // costly organs is carried into a new, small body: it can slow that body, but not to a crawl, and it cannot
+  // cost more than a starving world could ever feed (otherwise a heavily armoured line would arrive already lost)
+  if (eraIndex >= 9) {
+    s.metabolism = Math.min(s.metabolism * 0.88, 1.35);
+    s.speed = Math.max(s.speed, 0.6);
   }
   // dark penalty only meaningful for phototrophs
   return s;
@@ -866,4 +1131,5 @@ export const ABILITY_INFO: Record<AbilityId, { name: string; icon: string; coold
   ink: { name: 'Ink', icon: '●', cooldown: 11, energy: 6 },
   tongue: { name: 'Tongue', icon: '⟼', cooldown: 2.2, energy: 3 },
   roar: { name: 'Roar', icon: '≋', cooldown: 13, energy: 7 },
+  burrow: { name: 'Burrow', icon: '⛏', cooldown: 10, energy: 4 },
 };

@@ -1,5 +1,5 @@
 /** Data description of how an organism is drawn. Shared by NPC species and the player. */
-export type BodyKind = 'cell' | 'rod' | 'spiral' | 'diatom' | 'colony' | 'polyp' | 'jelly' | 'worm' | 'swimmer' | 'frond' | 'nautilus' | 'plant';
+export type BodyKind = 'cell' | 'rod' | 'spiral' | 'diatom' | 'colony' | 'polyp' | 'jelly' | 'worm' | 'swimmer' | 'frond' | 'nautilus' | 'plant' | 'carcass';
 
 export interface Look {
   body: BodyKind;
@@ -99,7 +99,41 @@ export interface Look {
   /** paddle-shaped flippers instead of ray fins */
   paddles?: boolean;
   /** land plant, seen from above */
-  plant?: 'fern' | 'cycad' | 'treefern';
+  plant?: 'fern' | 'cycad' | 'treefern' | 'broadleaf' | 'grass' | 'charred';
+  /** ── survivors and mammals (Eras IX–X) ── */
+  /** mammalian body plan: fur, external ears, legs under the body */
+  mammal?: boolean;
+  /** coat of fur (1: short, 2: dense, shaggy) */
+  fur?: number;
+  /** muzzle length, 0 (flat face) .. 1 (long snout) */
+  snout?: number;
+  /** external ears (size) */
+  pinna?: number;
+  whiskers?: boolean;
+  /** tail length multiplier (1 = the default for the body plan) */
+  tail?: number;
+  /** torso width multiplier */
+  girth?: number;
+  /** domed shell over the torso (turtles) */
+  shell?: boolean;
+  /** toothless keratin bill */
+  beak?: boolean;
+  hooves?: boolean;
+  /** grasping hands and a long balancing tail */
+  primate?: boolean;
+  /** broad spade-clawed forefeet */
+  diggers?: boolean;
+  /** coat of quills (1..2) */
+  quills?: number;
+  /** eye size multiplier (night eyes) */
+  eyeSize?: number;
+  /** kin travelling with the animal (social bonds) */
+  social?: number;
+  /** coat or skin pattern laid over the back */
+  pattern?: 'stripes' | 'spots' | 'saddle' | 'bands';
+  patternColor?: string;
+  /** flukes on the tail (whales, sea cows) */
+  flukes?: boolean;
 }
 
 export const baseLook = (o: Partial<Look>): Look => ({

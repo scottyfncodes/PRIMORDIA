@@ -1,6 +1,6 @@
 import { clamp, mixHex, TAU } from '../engine/math';
 import { baseLook, type Look } from '../render/look';
-import { ARCHETYPE_PALETTE, BASE_PALETTE, ERAS, FORM_GIFTS, formFor, type EraDef, type FormDef } from './eras';
+import { ARCHETYPE_PALETTE, BASE_PALETTE, ERAS, FORM_GIFTS, formFor, LAND_BASE, LAND_PALETTE, type EraDef, type FormDef } from './eras';
 import { archetypeWeights, deriveStats, dominantArchetype, TRAIT_BY_ID, type AbilityId, type Archetype, type Stats, type TraitLevels } from './traits';
 
 export interface Satellite { a: number; alive: boolean; regrow: number; x: number; y: number }
@@ -31,7 +31,13 @@ export class Player {
   alive = true;
 
   burstT = 0; burstCd = 0;
-  cooldowns: Record<AbilityId, number> = { engulf: 0, harden: 0, pulse: 0, toxin: 0, strike: 0, ink: 0, tongue: 0, roar: 0 };
+  cooldowns: Record<AbilityId, number> = { engulf: 0, harden: 0, pulse: 0, toxin: 0, strike: 0, ink: 0, tongue: 0, roar: 0, burrow: 0 };
+  /** dug in (Era IX): seconds left underground */
+  burrowT = 0;
+  /** 0..1 up in the trees (Era X climbing) */
+  climbK = 0;
+  /** feeding on a carcass this frame (drives the tearing animation) */
+  scavengeT = 0;
   engulfT = 0; hardenT = 0; pulseT = -1; strikeT = 0; hiddenT = 0;
   hurtT = 0; sinceHurt = 99; eatPulse = 0; growPulse = 0; transformT = -1;
   spinyCd = 0; heatT = 0;
@@ -57,7 +63,8 @@ export class Player {
     this.growth = 0; this.dna = 0; this.dnaTotal = 0;
     this.alive = true;
     this.burstT = 0; this.burstCd = 0;
-    this.cooldowns = { engulf: 0, harden: 0, pulse: 0, toxin: 0, strike: 0, ink: 0, tongue: 0, roar: 0 };
+    this.cooldowns = { engulf: 0, harden: 0, pulse: 0, toxin: 0, strike: 0, ink: 0, tongue: 0, roar: 0, burrow: 0 };
+    this.burrowT = 0; this.climbK = 0; this.scavengeT = 0;
     this.engulfT = 0; this.hardenT = 0; this.pulseT = -1; this.strikeT = 0; this.hiddenT = 0;
     this.hurtT = 0; this.sinceHurt = 99; this.eatPulse = 0; this.growPulse = 0; this.transformT = -1;
     this.trail = [];
@@ -101,7 +108,7 @@ export class Player {
 
   updateSize(dt: number) {
     const e = this.era;
-    this.targetR = e.minR + (e.maxR - e.minR) * Math.sqrt(this.growthFrac);
+    this.targetR = (e.minR + (e.maxR - e.minR) * Math.sqrt(this.growthFrac)) * this.stats.sizeK;
     const prev = this.r;
     this.r += (this.targetR - this.r) * Math.min(1, dt * 2.5);
     if (Math.floor(this.r) > Math.floor(prev)) this.growPulse = 1;
@@ -112,6 +119,7 @@ export class Player {
     const scale = Math.pow(this.r / 10, 0.78);
     let s = 118 * this.stats.speed * scale;
     if (this.hardenT > 0) s *= 0.5;
+    if (this.burrowT > 0) s *= 0.12;
     return s;
   }
 
@@ -122,13 +130,16 @@ export function buildPlayerLook(traits: TraitLevels, eraIndex: number, form: For
   // colour shifts toward the dominant strategy as mutations accumulate
   const w = archetypeWeights(traits);
   const total = Object.values(w).reduce((a, b) => a + b, 0);
-  let membrane = BASE_PALETTE.membrane, inner = BASE_PALETTE.inner, glow = BASE_PALETTE.glow;
+  // from Era VI the lineage lives in air: hide and earth colours rather than a lit membrane
+  const land = eraIndex >= 6;
+  const base = land ? LAND_BASE : BASE_PALETTE;
+  let membrane = base.membrane, inner = base.inner, glow = base.glow;
   if (total > 0) {
-    const strength = clamp(0.25 + total * 0.07 + (eraIndex - 1) * 0.25, 0, 0.85);
+    const strength = clamp(0.25 + total * 0.07 + (eraIndex - 1) * 0.25, 0, land ? 0.75 : 0.85);
     for (const k of Object.keys(w) as Archetype[]) {
       const t = (w[k] / total) * strength;
       if (t <= 0) continue;
-      const pal = ARCHETYPE_PALETTE[k];
+      const pal = (land ? LAND_PALETTE : ARCHETYPE_PALETTE)[k];
       membrane = mixHex(membrane, pal.membrane, t);
       inner = mixHex(inner, pal.inner, t);
       glow = mixHex(glow, pal.glow, t);
@@ -146,5 +157,15 @@ export function buildPlayerLook(traits: TraitLevels, eraIndex: number, form: For
     if (l.claws) { l.jaw = Math.max(l.jaw || 0, 2); l.claws = 0; }
     l.receptors = 0;
   }
+  // a mammal grows hair, not scales or feathers; the reptile sails, plates and crests of its ancestors do not carry over
+  if (l.mammal) {
+    l.fur = Math.max(l.fur || 0, l.feathers ? Math.min(2, l.feathers) : 0, 1);
+    l.feathers = 0; l.scales = false; l.mottled = false; l.airSac = false; l.eggs = false;
+    l.sail = 0; l.backPlates = 0; l.crest = false; l.sickle = false; l.wings = false; l.frill = false; l.biped = false;
+    l.tailSpikes = false;
+  }
+  // a turtle's armour is its shell; a bird's is its lightness
+  if (l.shell) { l.osteoderms = false; l.backPlates = 0; l.sail = 0; l.frill = false; l.crest = false; }
+  if (l.beak && l.biped) { l.backPlates = 0; l.sail = 0; l.osteoderms = false; l.tailClub = false; l.tailSpikes = false; l.horns = 0; l.frill = false; l.serrated = false; l.jaw = 0; }
   return l;
 }

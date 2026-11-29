@@ -2,12 +2,12 @@
 
 A mobile-first evolutionary survival arcade game. Begin as a single cell in a primordial sea — explore, eat, grow, mutate, evolve, survive.
 
-**Playable eras:** I Primordial Life → II Complex Cells → III Multicellular Life → IV Early Aquatic Life (animal body plans: eyes, fins, claws, carapace, ink) → V Vertebrate Life (jaws, scales, lobe fins, electroreception, sharks and armoured titans) → VI Land Transition (a coastline appears: breath, legs, lungs and a land ecosystem) → VII Age of Reptiles (the land grows into a continent: sails, horns, serrated teeth, warm blood, gorgons, tusked grazers and river stalkers) → VIII Age of Dinosaurs (conifer forest and a lake at the heart of the continent: feathers, killing claws, bone armour, tail clubs, a ROAR that routs hunters, sickle-claw packs, tyrant kings, longneck titans, and plesiosaurs, ichthyosaurs and ammonites offshore).
+**Playable eras:** I Primordial Life → II Complex Cells → III Multicellular Life → IV Early Aquatic Life (animal body plans: eyes, fins, claws, carapace, ink) → V Vertebrate Life (jaws, scales, lobe fins, electroreception, sharks and armoured titans) → VI Land Transition (a coastline appears: breath, legs, lungs and a land ecosystem) → VII Age of Reptiles (the land grows into a continent: sails, horns, serrated teeth, warm blood, gorgons, tusked grazers and river stalkers) → VIII Age of Dinosaurs (conifer forest and a lake at the heart of the continent: feathers, killing claws, bone armour, tail clubs, a ROAR that routs hunters, sickle-claw packs, tyrant kings, longneck titans, and plesiosaurs, ichthyosaurs and ammonites offshore) → IX The Great Extinction (an asteroid impact played as a catastrophe, not a metamorphosis: fire, ash and a long winter on the same continent; choose a survivor lineage — crocodyliform, turtle, burrowing mammal or seed-eating bird; fur, burrowing, torpor, small bodies, scavenging fallen titans, wildfires to avoid) → X Age of Mammals (rain returns, a river runs from the lake to the sea, broadleaf forest and grass; creodonts, brontotheres, primates and dawn horses; kin that travel with you, climbing, endurance, larger brains, walking whales).
 
 ## Art direction
 *An entire universe inside a drop of water.* Eras I–III are rendered as if under a darkfield microscope: phase-contrast halos, translucent bilayer membranes, streaming cytoplasm, nuclei with ER and chromatin, food vacuoles digesting what you eat, binary fission, and lysis when cells die. The water itself is alive (`src/render/microcosm.ts`), with out-of-focus distant organisms, drifting molecules and debris, fluid flow, Brownian specks and chemical reactions, each region with its own character. Every mutation visibly morphs the body, and a micrograph scale bar tracks your size. The Codex is a field journal with specimen plates, taxonomy, behaviour, habitat, relationships and a Tree of Life of every form a lineage can take.
 
-**On land** (Eras VI–VIII, `src/render/terrain.ts`) the world is drawn from above as living ground: soil whose colour drifts from meadow to bare earth, a beach that grades from dry sand to the wet edge with swash running up it, and plant life that changes with the era: moss and lichen on the first bare shores, ferns and cycads on the red earth of the reptile age, conifer forest in the age of dinosaurs. Tall crowns pass over the animals and thin out above the player; cloud shadows cross the ground, and in Era VIII so does the shadow of something flying. Out of the water a body is no longer a lit membrane: it is opaque, casts a shadow and walks on limbs with weight in them. From Era VII, animals have a head, a neck and a tail rather than the outline of a fish.
+**On land** (Eras VI–VIII, `src/render/terrain.ts`) the world is drawn from above as living ground: soil whose colour drifts from meadow to bare earth, a beach that grades from dry sand to the wet edge with swash running up it, and plant life that changes with the era: moss and lichen on the first bare shores, ferns and cycads on the red earth of the reptile age, conifer forest in the age of dinosaurs. Tall crowns pass over the animals and thin out above the player; cloud shadows cross the ground, and in Era VIII so does the shadow of something flying. Out of the water a body is no longer a lit membrane: it is hide, drawn like a plate in a natural-history atlas (`src/render/tetrapod.ts`): an ink contour, countershading, scales, feathers or fur, coat patterns, and a skull, neck, barrel and tail of each animal's own proportions. Limbs are two bones and a foot, solved from where each foot is planted: a sprawler swings its body, an upright walker carries it, a biped strides. After the impact the land is ash, charred snags and bones under a brown sky; in the age of mammals it greens again, with a river, reed beds and broadleaf forest.
 
 ## Evolving
 Eat to grow; each quarter of growth is a visible step. Spend DNA on mutations that change both body and behaviour. When fully grown with enough mutations, the helix becomes **Leap**: choose between two branches of the tree of life (each body plan carries an inherited gift), then watch the metamorphosis: endosymbiosis, cell division, gastrulation, a backbone, limbs, an egg that cracks from within, a crown of feathers.
@@ -18,20 +18,22 @@ Eat to grow; each quarter of growth is a visible step. Spend DNA on mutations th
 | 3D microorganism loops (diatom, radiolarian, volvox, hydromedusa, comb jelly) | MeshCraft (Blender 5.2, Cycles) via `run_script` | `design/gitcraft/specimens.py`, packed by `build_sheets.py` | `public/assets/life/*-soft.webp` |
 | Interface icon set (14 icons) | VectorCraft | `design/gitcraft/icons.py`, `icons/primordia-icons.vectorcraft`, `build_icons.py` | `src/ui/icons.ts` |
 | Looping caustic light | Python (numpy photon splatting) | `design/scripts/caustics.py` | `public/assets/fx/caustics.webp` |
+| Burrow ability icon and the six mutation-category icons | VectorCraft | `design/gitcraft/icons.py` | `src/ui/icons.ts` |
+| Silhouette audit of the land animals, before and after the anatomy pass | TestCraft `silhouettes` | `design/gitcraft/silhouettes/{before,after}` | `design/gitcraft/silhouettes/report/` |
 
 Everything else (organisms, terrain and plants, effects, audio) is procedural at runtime; land plants are painted once into sprites when first needed.
 
 ## Play
 - **iPhone / touch:** drag on the left of the screen to swim (floating joystick). Buttons on the right: **Burst** plus any abilities you evolve. Tap the glowing **DNA helix** to evolve.
 - **Settings:** Vibration (short buzzes on bites, leaps and death) and **Gentle Tides**, an assist mode with 40% less damage and slower hunger.
-- **Desktop:** WASD / arrows to swim, Space to burst, Q/E/R/F/T/G/C/X for abilities, V to evolve, Esc to pause. You can also hold the mouse to swim toward the cursor.
+- **Desktop:** WASD / arrows to swim, Space to burst, Q/E/R/F/T/G/C/X/Z for abilities, V to evolve, Esc to pause. You can also hold the mouse to swim toward the cursor.
 
 ## Develop
 ```bash
 npm install
 npm run dev      # local dev server
 npm test         # unit tests
-npm run test:balance  # autopilot runs of every lineage (BOT_SECONDS=3000 to reach Era VI; BOT_ERA=8 starts in a late era)
+npm run test:balance  # autopilot runs of every lineage (BOT_SECONDS=3000 to reach Era VI; BOT_ERA=8 or 9 starts in a late era)
 npm run build    # typecheck + production build to dist/
 ```
 

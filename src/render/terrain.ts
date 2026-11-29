@@ -1,4 +1,4 @@
-import { clamp, damp, hexToRgb, makeRng, mixHex, TAU } from '../engine/math';
+import { clamp, damp, hash2, hexToRgb, makeRng, mixHex, TAU, valueNoise as field } from '../engine/math';
 import type { Environment } from '../sim/environment';
 
 /**
@@ -11,7 +11,7 @@ import type { Environment } from '../sim/environment';
  * stamped across a deterministic grid, so the detail costs nothing per frame.
  */
 
-type DecorKind = 'pebble' | 'moss' | 'lichen' | 'sprig' | 'grass' | 'fern' | 'horsetail' | 'cycad' | 'crack' | 'log' | 'conifer' | 'treefern';
+type DecorKind = 'pebble' | 'moss' | 'lichen' | 'sprig' | 'grass' | 'fern' | 'horsetail' | 'cycad' | 'crack' | 'log' | 'conifer' | 'treefern' | 'stump' | 'ash' | 'bones' | 'snag' | 'flower' | 'broadleaf' | 'reed';
 
 interface Sprite { img: HTMLCanvasElement; shadow: HTMLCanvasElement | null }
 
@@ -52,29 +52,34 @@ const BIOMES: Record<number, Biome> = {
     decor: [['fern', 0.36], ['horsetail', 0.14], ['cycad', 0.16], ['moss', 0.12], ['log', 0.08], ['pebble', 0.08], ['sprig', 0.06]],
     density: 0.82, trees: [['conifer', 0.34], ['treefern', 0.14]],
   },
+  // IX: the burned world. Grey ash over black earth, charred stumps, fallen trunks, bones — and the first ferns coming back
+  9: {
+    ground: '#6a6158', patches: ['#7c7266', '#433c36', '#988c7c'], sand: '#c2b8a8',
+    leaf: ['#33402a', '#5c6c3e', '#9aa868'],
+    decor: [['ash', 0.22], ['stump', 0.16], ['log', 0.14], ['crack', 0.12], ['pebble', 0.12], ['fern', 0.12], ['bones', 0.06]],
+    density: 0.6, trees: [['snag', 0.22]],
+  },
+  // X: green again. Broadleaf forest and open grassy glades, flowers, and reed beds along the water
+  10: {
+    ground: '#5c773a', patches: ['#88a24c', '#3c5a2a', '#a9a25e'], sand: '#e6d8a8',
+    leaf: ['#285024', '#56963a', '#b6de78'],
+    decor: [['grass', 0.32], ['flower', 0.16], ['fern', 0.12], ['moss', 0.1], ['sprig', 0.08], ['pebble', 0.08], ['log', 0.06]],
+    density: 0.78, trees: [['broadleaf', 0.3], ['conifer', 0.06]],
+  },
 };
 
 /** World-space size of each kind, in grid cells. */
 const SIZE: Record<DecorKind, number> = {
   pebble: 0.4, moss: 0.46, lichen: 0.8, sprig: 0.36, grass: 0.42, fern: 0.78, horsetail: 0.5, cycad: 0.95, crack: 1, log: 1, conifer: 2.7, treefern: 1.7,
+  stump: 0.55, ash: 1.1, bones: 0.9, snag: 2.2, flower: 0.4, broadleaf: 2.4, reed: 0.5,
 };
 /** How far the shadow falls, as a share of the sprite: taller plants throw longer shadows. */
 const HEIGHT: Record<DecorKind, number> = {
   pebble: 0.03, moss: 0.02, lichen: 0, sprig: 0.04, grass: 0.04, fern: 0.05, horsetail: 0.05, cycad: 0.07, crack: 0, log: 0.04, conifer: 0.13, treefern: 0.1,
+  stump: 0.06, ash: 0, bones: 0.02, snag: 0.12, flower: 0.03, broadleaf: 0.14, reed: 0.06,
 };
 const VARIANTS = 3;
 
-function hash2(x: number, y: number) {
-  const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return v - Math.floor(v);
-}
-/** Smooth low-frequency field in 0..1: where forest gathers and where the ground lies open. */
-function field(x: number, y: number) {
-  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
-  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-  const a = hash2(ix, iy), b = hash2(ix + 1, iy), c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
 const rgb = (hex: string, a: number) => { const [r, g, b] = hexToRgb(hex); return `rgba(${r},${g},${b},${a})`; };
 
 export class Terrain {
@@ -92,7 +97,7 @@ export class Terrain {
     for (let i = 0; i < 46; i++) this.motes.push({ x: rnd(), y: rnd(), s: 0.7 + rnd() * 1.6, d: 0.9 + rnd() * 0.7, a: 0.25 + rnd() * 0.55, ph: rnd() * TAU });
   }
 
-  private biome(era: number): Biome { return BIOMES[clamp(era, 6, 8)]; }
+  private biome(era: number): Biome { return BIOMES[clamp(era, 6, 10)]; }
 
   update(env: Environment, cx: number, cy: number, dt: number) {
     this.landK = damp(this.landK, env.land && env.isLand(cx, cy) ? 1 : 0, 3, dt);
@@ -109,6 +114,7 @@ export class Terrain {
       const ldx = x - lx, ldy = y - ly, ld = Math.hypot(ldx, ldy);
       d = Math.min(d, ld - env.lakeRadius(Math.atan2(ldy, ldx)));
     }
+    if (env.river) d = Math.min(d, env.riverDist(x, y));
     return d;
   }
 
@@ -244,7 +250,7 @@ export class Terrain {
           const sp = this.sprite(kind, Math.floor(h * 97) % VARIANTS, B);
           const rot = h * 40;
           if (pass === 0) { if (sp.shadow) this.stamp(ctx, sp.shadow, px + size * HEIGHT[kind], py + size * HEIGHT[kind] * 1.2, size, rot, 0.3); }
-          else this.stamp(ctx, sp.img, px, py, size, rot + (kind === 'pebble' || kind === 'crack' || kind === 'log' || kind === 'lichen' ? 0 : Math.sin(t * 0.9 + h * 30) * 0.035), 1);
+          else this.stamp(ctx, sp.img, px, py, size, rot + (kind === 'pebble' || kind === 'crack' || kind === 'log' || kind === 'lichen' || kind === 'stump' || kind === 'ash' || kind === 'bones' ? 0 : Math.sin(t * 0.9 + h * 30) * 0.035), 1);
         }
       }
     }
@@ -257,6 +263,8 @@ export class Terrain {
 
     // ── the lake ──
     if (lake) this.drawLake(ctx, env, lakeLoop, lx, ly, band, t);
+    // ── the river (Era X) ──
+    if (env.river) this.drawRiver(ctx, env, minX, minY, maxX, maxY, band, t, B);
 
     // sunlit edge where water meets sand
     if (!beach) return;
@@ -329,6 +337,79 @@ export class Terrain {
     ctx.restore();
   }
 
+  /**
+   * The river: sandy banks, a reed-fringed wetland edge, water deepening toward the channel and flow lines
+   * sliding downstream. Drawn as a chain of round-capped strokes along the centreline, so it bends smoothly.
+   */
+  private drawRiver(ctx: CanvasRenderingContext2D, env: Environment, minX: number, minY: number, maxX: number, maxY: number, band: number, t: number, B: Biome) {
+    const P = env.riverPts;
+    const vis = (i: number) => { const a = P[i], b = P[i + 1], m = Math.max(a.w, b.w) * 3; return Math.max(a.x, b.x) + m > minX && Math.min(a.x, b.x) - m < maxX && Math.max(a.y, b.y) + m > minY && Math.min(a.y, b.y) - m < maxY; };
+    let any = false;
+    for (let i = 0; i < P.length - 1; i++) if (vis(i)) { any = true; break; }
+    if (!any) return;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const pass = (k: number, add: number, style: string) => {
+      ctx.strokeStyle = style;
+      for (let i = 0; i < P.length - 1; i++) {
+        if (!vis(i)) continue;
+        const a = P[i], b = P[i + 1];
+        ctx.lineWidth = (a.w + b.w) * k + add;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    };
+    // banks: damp earth, then sand
+    pass(1, band * 2.2, rgb(mixHex(B.ground, '#3a3020', 0.35), 0.5));
+    pass(1, band * 1.1, rgb(B.sand, 0.75));
+    pass(1, band * 0.35, rgb(mixHex(B.sand, '#6a5a3a', 0.5), 0.8));
+    // water: shallows at the edge, deeper in the channel
+    pass(1, 0, '#3f9a92');
+    pass(0.72, 0, '#2a7c82');
+    pass(0.42, 0, '#1c5e6c');
+    // flow lines sliding downstream
+    ctx.setLineDash([band * 0.6, band * 1.4]);
+    ctx.lineDashOffset = -t * band * 1.2;
+    ctx.strokeStyle = 'rgba(220,255,248,0.13)';
+    ctx.lineWidth = band * 0.045;
+    for (const off of [-0.45, 0, 0.4]) {
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < P.length; i++) {
+        const a = P[i], b = P[Math.min(P.length - 1, i + 1)], c = P[Math.max(0, i - 1)];
+        const dx = b.x - c.x, dy = b.y - c.y, dl = Math.hypot(dx, dy) || 1;
+        const x = a.x - (dy / dl) * a.w * off, y = a.y + (dx / dl) * a.w * off;
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    // the wet edge catches the light
+    ctx.strokeStyle = 'rgba(240,255,250,0.28)';
+    for (const side of [-1, 1]) {
+      ctx.lineWidth = band * 0.05;
+      ctx.beginPath();
+      for (let i = 0; i < P.length; i++) {
+        const a = P[i], b = P[Math.min(P.length - 1, i + 1)], c = P[Math.max(0, i - 1)];
+        const dx = b.x - c.x, dy = b.y - c.y, dl = Math.hypot(dx, dy) || 1;
+        const x = a.x - (dy / dl) * a.w * side * 0.98, y = a.y + (dx / dl) * a.w * side * 0.98;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    // reed beds: the wetland fringe
+    const reed = this.sprite('reed', 0, B);
+    for (let i = 0; i < P.length - 1; i++) {
+      if (!vis(i)) continue;
+      const a = P[i], b = P[i + 1], dx = b.x - a.x, dy = b.y - a.y, dl = Math.hypot(dx, dy) || 1;
+      for (let q = 0; q < 6; q++) {
+        const u = (q + 0.5) / 6, h = hash2(i * 7 + q, q * 3 + 1);
+        if (h > 0.7) continue;
+        const side = q % 2 ? 1 : -1, w = a.w + (b.w - a.w) * u;
+        const x = a.x + dx * u - (dy / dl) * w * side * (0.95 + h * 0.3), y = a.y + dy * u + (dx / dl) * w * side * (0.95 + h * 0.3);
+        this.stamp(ctx, reed.img, x, y, band * (0.55 + h * 0.45), h * 30 + Math.sin(t + i) * 0.04, 1);
+      }
+    }
+  }
+
   private loop(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: (a: number) => number) {
     for (let i = 0; i <= 56; i++) {
       const a = (i / 56) * TAU;
@@ -399,8 +480,9 @@ export class Terrain {
   // ───────────────────────── sky over the land ─────────────────────────
 
   /** Screen-space weather over dry land: cloud shadows crossing the ground, drifting seed and dust. */
-  drawAtmosphere(ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, z: number, time: number) {
-    const k = this.landK;
+  drawAtmosphere(ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, z: number, time: number, winter = 0) {
+    // no cloud shadows and no warm sun under the ash: the winter has its own sky (drawn by the renderer)
+    const k = this.landK * (1 - winter);
     if (k < 0.02) return;
     // cloud shadows drift east across the ground
     const span = Math.max(w, h) * 2.4;
@@ -434,7 +516,7 @@ export class Terrain {
   }
 
   /** A flier crossing the sun: its shadow slides over the ground (Era VIII). */
-  drawFlyover(ctx: CanvasRenderingContext2D, cx: number, cy: number, viewR: number, time: number) {
+  drawFlyover(ctx: CanvasRenderingContext2D, cx: number, cy: number, viewR: number, time: number, era = 8) {
     if (this.landK < 0.2) return;
     const period = 26, dur = 7;
     const n = Math.floor(time / period), ph = (time - n * period) / dur;
@@ -449,6 +531,21 @@ export class Terrain {
     ctx.translate(x, y); ctx.rotate(dir);
     ctx.fillStyle = `rgba(4,14,18,${0.2 * this.landK})`;
     ctx.beginPath();
+    if (era >= 10) {
+      // a big bird gliding over the new forest: broad wings with fingered tips
+      const sb = s * 0.7;
+      ctx.moveTo(sb * 0.5, 0);
+      ctx.quadraticCurveTo(sb * 0.2, -sb * 0.1, sb * 0.05, -sb * (1.1 + flap));
+      for (let k = 0; k < 4; k++) ctx.lineTo(-sb * (0.05 + k * 0.07), -sb * (1.05 + flap - k * 0.03) + (k % 2) * sb * 0.08);
+      ctx.quadraticCurveTo(-sb * 0.2, -sb * 0.3, -sb * 0.45, -sb * 0.08);
+      ctx.lineTo(-sb * 0.62, 0);
+      ctx.lineTo(-sb * 0.45, sb * 0.08);
+      ctx.quadraticCurveTo(-sb * 0.2, sb * 0.3, -sb * 0.26, sb * (1.05 + flap));
+      for (let k = 3; k >= 0; k--) ctx.lineTo(-sb * (0.05 + k * 0.07), sb * (1.05 + flap - k * 0.03) - (k % 2) * sb * 0.08);
+      ctx.quadraticCurveTo(sb * 0.2, sb * 0.1, sb * 0.5, 0);
+      ctx.closePath(); ctx.fill(); ctx.restore();
+      return;
+    }
     // head with a long crest, narrow body, membrane wings swept back to the ankles
     ctx.moveTo(s * 0.62, 0);
     ctx.lineTo(s * 0.34, -s * 0.045);
@@ -522,7 +619,7 @@ export class Terrain {
     if (!set) { set = []; this.sprites.set(key, set); }
     let sp = set[variant];
     if (sp) return sp;
-    const S = kind === 'conifer' || kind === 'treefern' ? 384 : kind === 'cycad' || kind === 'log' || kind === 'crack' ? 224 : 160;
+    const S = kind === 'conifer' || kind === 'treefern' || kind === 'broadleaf' || kind === 'snag' ? 384 : kind === 'cycad' || kind === 'log' || kind === 'crack' || kind === 'ash' || kind === 'bones' ? 224 : 160;
     const c = document.createElement('canvas');
     c.width = c.height = S;
     const g = c.getContext('2d')!;
@@ -827,6 +924,98 @@ const PAINT: Record<DecorKind, Painter> = {
     }
     g.fillStyle = light;
     g.beginPath(); g.arc(0, 0, R * 0.05, 0, TAU); g.fill();
+  },
+  stump(g, R, rnd) {
+    // a charred stump: black bark, a burnt-orange heart still smouldering in the cracks
+    const r0 = R * (0.32 + rnd() * 0.1);
+    g.fillStyle = '#1e1a16';
+    g.beginPath();
+    for (let i = 0; i <= 12; i++) { const a = (i / 12) * TAU, rr = r0 * (0.88 + 0.16 * Math.sin(a * 5 + rnd())); if (i === 0) g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); else g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    g.closePath(); g.fill();
+    g.fillStyle = '#4a3a2c';
+    g.beginPath(); g.arc(0, 0, r0 * 0.72, 0, TAU); g.fill();
+    g.strokeStyle = 'rgba(20,14,10,0.7)'; g.lineWidth = R * 0.02;
+    for (const q of [0.25, 0.48]) { g.beginPath(); g.arc(0, 0, r0 * q, 0, TAU); g.stroke(); }
+    g.strokeStyle = 'rgba(255,120,40,0.5)'; g.lineWidth = R * 0.02;
+    g.beginPath(); for (let i = 0; i < 4; i++) { const a = rnd() * TAU; g.moveTo(Math.cos(a) * r0 * 0.2, Math.sin(a) * r0 * 0.2); g.lineTo(Math.cos(a) * r0 * 0.7, Math.sin(a) * r0 * 0.7); } g.stroke();
+    // roots
+    g.strokeStyle = '#1e1a16'; g.lineWidth = R * 0.07;
+    for (let i = 0; i < 5; i++) { const a = rnd() * TAU; g.beginPath(); g.moveTo(Math.cos(a) * r0 * 0.8, Math.sin(a) * r0 * 0.8); g.quadraticCurveTo(Math.cos(a + 0.2) * R * 0.6, Math.sin(a + 0.2) * R * 0.6, Math.cos(a + 0.1) * R * 0.85, Math.sin(a + 0.1) * R * 0.85); g.stroke(); }
+  },
+  ash(g, R, rnd) {
+    // a drift of pale ash, wind-rippled
+    for (let i = 0; i < 6; i++) {
+      const a = rnd() * TAU, d = rnd() * R * 0.4, rr = R * (0.3 + rnd() * 0.25);
+      const grad = g.createRadialGradient(Math.cos(a) * d, Math.sin(a) * d, 0, Math.cos(a) * d, Math.sin(a) * d, rr);
+      grad.addColorStop(0, 'rgba(196,188,178,0.55)'); grad.addColorStop(1, 'rgba(196,188,178,0)');
+      g.fillStyle = grad; g.beginPath(); g.arc(Math.cos(a) * d, Math.sin(a) * d, rr, 0, TAU); g.fill();
+    }
+    g.strokeStyle = 'rgba(230,224,214,0.35)'; g.lineWidth = R * 0.012;
+    for (let i = 0; i < 6; i++) { const y = (i / 5 - 0.5) * R * 0.8; g.beginPath(); g.moveTo(-R * 0.5, y); g.quadraticCurveTo(0, y - R * 0.08, R * 0.5, y + R * 0.04); g.stroke(); }
+  },
+  bones(g, R, rnd) {
+    // scattered bones bleaching on the ash: a few ribs, a long bone, vertebrae
+    g.strokeStyle = '#e8dcc2'; g.lineCap = 'round';
+    g.lineWidth = R * 0.05;
+    for (let i = 0; i < 5; i++) { const a = rnd() * TAU, x = (rnd() - 0.5) * R * 0.6, y = (rnd() - 0.5) * R * 0.6; g.beginPath(); g.arc(x, y, R * (0.2 + rnd() * 0.15), a, a + 1.6); g.stroke(); }
+    g.lineWidth = R * 0.07;
+    const a = rnd() * TAU; g.beginPath(); g.moveTo(Math.cos(a) * R * 0.5, Math.sin(a) * R * 0.5); g.lineTo(-Math.cos(a) * R * 0.3, -Math.sin(a) * R * 0.3); g.stroke();
+    g.fillStyle = '#e8dcc2';
+    for (const s of [-1, 1]) { g.beginPath(); g.arc(Math.cos(a) * R * 0.5 * (s > 0 ? 1 : -0.6), Math.sin(a) * R * 0.5 * (s > 0 ? 1 : -0.6), R * 0.07, 0, TAU); g.fill(); }
+  },
+  snag(g, R, rnd) {
+    // a burned conifer: bare black limbs radiating from the trunk, nothing left on them
+    g.strokeStyle = '#1a1612'; g.lineCap = 'round';
+    for (let tier = 0; tier < 3; tier++) {
+      const n = 8 - tier * 2, off = rnd() * TAU, len = R * (0.9 - tier * 0.25);
+      g.lineWidth = R * (0.035 - tier * 0.008);
+      for (let i = 0; i < n; i++) {
+        const a = off + (i / n) * TAU, l2 = len * (0.7 + rnd() * 0.3);
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * l2, Math.sin(a) * l2);
+        const mx = Math.cos(a) * l2 * 0.6, my = Math.sin(a) * l2 * 0.6;
+        g.moveTo(mx, my); g.lineTo(mx + Math.cos(a + 0.6) * l2 * 0.25, my + Math.sin(a + 0.6) * l2 * 0.25);
+        g.stroke();
+      }
+    }
+    g.fillStyle = '#2a2420'; g.beginPath(); g.arc(0, 0, R * 0.07, 0, TAU); g.fill();
+  },
+  flower(g, R, rnd, B) {
+    // low flowering herbs: a rosette of leaves and a few open flowers
+    g.fillStyle = B.leaf[1];
+    for (let i = 0; i < 7; i++) { const a = rnd() * TAU; g.beginPath(); g.ellipse(Math.cos(a) * R * 0.25, Math.sin(a) * R * 0.25, R * 0.22, R * 0.09, a, 0, TAU); g.fill(); }
+    const cols = ['#f4e2a0', '#e8a0b8', '#ffffff', '#c8a8ff'];
+    const col = cols[Math.floor(rnd() * cols.length)];
+    for (let i = 0; i < 4; i++) {
+      const a = rnd() * TAU, d = rnd() * R * 0.4, x = Math.cos(a) * d, y = Math.sin(a) * d;
+      g.fillStyle = col;
+      for (let p = 0; p < 5; p++) { const pa = (p / 5) * TAU; g.beginPath(); g.ellipse(x + Math.cos(pa) * R * 0.06, y + Math.sin(pa) * R * 0.06, R * 0.06, R * 0.035, pa, 0, TAU); g.fill(); }
+      g.fillStyle = '#e8b030'; g.beginPath(); g.arc(x, y, R * 0.03, 0, TAU); g.fill();
+    }
+  },
+  broadleaf(g, R, rnd, B) {
+    // a broadleaf crown from above: billows of leaves, lit from the upper left, fruit showing through
+    const dark = mixHex(B.leaf[0], '#0c1e10', 0.3), mid = B.leaf[1], light = mixHex(B.leaf[2], '#f0ffd0', 0.1);
+    for (const [col, k, n] of [[dark, 0.95, 14], [mid, 0.72, 11], [light, 0.42, 7]] as const) {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU + rnd() * 0.4, d = R * k * (0.45 + rnd() * 0.2);
+        const x = Math.cos(a) * d, y = Math.sin(a) * d, rr = R * (0.18 + rnd() * 0.1) * (0.7 + k * 0.5);
+        const grad = g.createRadialGradient(x - rr * 0.35, y - rr * 0.4, rr * 0.1, x, y, rr);
+        grad.addColorStop(0, mixHex(col, '#ffffff', 0.14)); grad.addColorStop(1, mixHex(col, '#000000', 0.12));
+        g.fillStyle = grad; g.beginPath(); g.arc(x, y, rr, 0, TAU); g.fill();
+      }
+    }
+    g.fillStyle = '#b8703e';
+    for (let i = 0; i < 5; i++) { const a = rnd() * TAU, d = R * (0.2 + rnd() * 0.5); g.beginPath(); g.arc(Math.cos(a) * d, Math.sin(a) * d, R * 0.014, 0, TAU); g.fill(); }
+  },
+  reed(g, R, rnd, B) {
+    // a clump of reeds and rushes with brown seed heads
+    for (let i = 0; i < 16; i++) {
+      const a = rnd() * TAU, len = R * (0.5 + rnd() * 0.45);
+      g.strokeStyle = i % 3 ? B.leaf[1] : mixHex(B.leaf[2], '#d8d080', 0.4);
+      g.lineWidth = R * 0.03;
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * len, Math.sin(a) * len); g.stroke();
+      if (i % 4 === 0) { g.fillStyle = '#6a4424'; g.beginPath(); g.ellipse(Math.cos(a) * len * 0.85, Math.sin(a) * len * 0.85, R * 0.07, R * 0.03, a, 0, TAU); g.fill(); }
+    }
   },
   treefern(g, R, rnd, B) {
     rosette(g, R, rnd, B, 12 + Math.floor(rnd() * 3), 19, 0.19, 0.22);

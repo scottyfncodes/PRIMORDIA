@@ -1,5 +1,5 @@
 import './style.css';
-import { Game, META_SWAP, type InputState } from './game/game';
+import { Game, metaSwapFor, type InputState } from './game/game';
 import { Renderer } from './render/renderer';
 import { Input } from './engine/input';
 import { Audio } from './engine/audio';
@@ -75,7 +75,7 @@ function continueRun() {
 
 /** Save the current life (only while it is in progress). */
 function autosave() {
-  if (game.player.alive && ['playing', 'paused', 'evolve', 'leap'].includes(game.state) || (game.state === 'metamorph' && game.metaT >= META_SWAP)) runStore.save(snapshot(game));
+  if (game.player.alive && ['playing', 'paused', 'evolve', 'leap'].includes(game.state) || (game.state === 'metamorph' && game.metaT >= metaSwapFor(game.metaEra))) runStore.save(snapshot(game));
 }
 let autosaveT = 4;
 
@@ -172,6 +172,7 @@ function handleEvents() {
         if (e.id === 'engulf') fx.ring(e.x, e.y, p.r, p.r * 1.6, p.look.membrane, 0.3);
         if (e.id === 'strike') fx.bubbles(e.x, e.y, 8, p.r * 0.5);
         if (e.id === 'ink') fx.bubbles(e.x, e.y, 10, p.r * 0.6);
+        if (e.id === 'burrow') { fx.debris(e.x, e.y, 12, '#6a5236', p.r); fx.ring(e.x, e.y, p.r * 0.8, p.r * 1.8, '#c8a878', 0.35); }
         if (e.id === 'roar') { fx.ring(e.x, e.y, p.r * 1.2, p.r * 12, '#ffe2b0', 0.9); fx.ring(e.x, e.y, p.r, p.r * 8, '#ffffff', 0.6); fx.ring(e.x, e.y, p.r * 0.8, p.r * 5, '#ffb070', 0.45); renderer.cam.shake = Math.max(renderer.cam.shake, 0.7); if (haptics) buzz([20, 30, 90]); }
         audio.ability(e.id);
         break;
@@ -245,6 +246,14 @@ function handleEvents() {
         fx.ring(p.x, p.y, p.r * 0.9, p.r * 1.6, '#c9a8ff', 0.5);
         fx.burst(p.x, p.y, 16, '#c9a8ff', p.r * 3, p.r * 0.1);
         audio.grow(e.stage);
+        break;
+      case 'scavenge':
+        if (e.done) { fx.debris(e.x, e.y, 14, '#e8dcc0', e.r * 0.8); audio.eat(1); }
+        else { fx.debris((e.x + p.x) / 2, (e.y + p.y) / 2, 4, '#7a2a24', p.r * 0.5); audio.eat(0.6); }
+        break;
+      case 'impact':
+        renderer.impact();
+        if (haptics) setTimeout(() => buzz([120, 60, 200, 80, 300]), 2400);
         break;
       case 'satellitePop':
         fx.burst(e.x, e.y, 12, p.look.glow, p.r * 3, p.r * 0.15);

@@ -9,7 +9,8 @@ import { Microcosm } from './microcosm';
 import { lerpLook, type Look } from './look';
 import { DepthLife } from './depthLife';
 import { drawMetamorph, emergeScale } from './metamorph';
-import { META_SWAP } from '../game/game';
+import { metaSwapFor } from '../game/game';
+import { fireStrength } from '../sim/environment';
 import { Terrain } from './terrain';
 
 interface Snow { x: number; y: number; s: number; d: number; a: number }
@@ -52,12 +53,17 @@ export class Renderer {
   private morphT = 1;
   /** species being catalogued: a specimen reticle locks on */
   scans: { o: Organism; t: number; name: string; id: number }[] = [];
+  /** ash and dust falling through the impact winter (screen space) */
+  private ash: Snow[] = [];
+  /** the bolide's bearing across the sky (chosen when the impact begins) */
+  private impactDir = 0.6;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
     this.nebulaA = makeNebulaTile(768, ['#1fb6c9', '#2a6fd6', '#38d39f', '#8a5adf'], 7);
     this.nebulaB = makeNebulaTile(512, ['#7af5df', '#4cc9f0', '#b8f2e6', '#ffd6a5'], 13);
     for (let i = 0; i < 90; i++) this.snow.push({ x: Math.random(), y: Math.random(), s: rand(0.5, 1.8), d: [0.25, 0.5, 0.8][i % 3], a: rand(0.15, 0.5) });
+    for (let i = 0; i < 110; i++) this.ash.push({ x: Math.random(), y: Math.random(), s: rand(0.6, 2.4), d: [0.4, 0.7, 1.1][i % 3], a: rand(0.2, 0.6) });
     for (let i = 0; i < 9; i++) this.bokeh.push({ x: Math.random(), y: Math.random(), s: rand(30, 90), d: rand(1.2, 1.6), a: rand(0.25, 0.6) });
     this.resize();
     const img = new Image();
@@ -122,7 +128,8 @@ export class Renderer {
     // metamorphosis: the camera leans in on the cyst, then eases back as the new body unfolds
     if (game.state === 'metamorph') {
       const mt = game.metaT;
-      targetZoom = this.bodyZoom(game) * (mt < META_SWAP ? 1 + 0.55 * Math.min(1, mt / META_SWAP) : 1.25);
+      const sw = metaSwapFor(game.metaEra);
+      targetZoom = this.bodyZoom(game) * (game.metaEra === 9 ? (mt < sw ? 1 - 0.3 * Math.min(1, mt / 2.4) : 1.1) : mt < sw ? 1 + 0.55 * Math.min(1, mt / sw) : 1.25);
     }
     this.cam.zoom = damp(this.cam.zoom, targetZoom, 2.2, dt);
     const lead = 0.35;
@@ -273,6 +280,7 @@ export class Renderer {
     // hydrothermal vents
     for (const v of env.vents) {
       if (v.x + v.r * 4 < minX || v.x - v.r * 4 > maxX || v.y + v.r * 4 < minY || v.y - v.r * 4 > maxY) continue;
+      if (env.land && env.isLand(v.x, v.y)) continue;
       const pulse = 0.7 + 0.3 * Math.sin(t * 2 + v.phase);
       ctx.globalCompositeOperation = 'lighter';
       drawGlow(ctx, '#ff6a2a', v.x, v.y, v.r * 3.2, 0.35 * pulse);
@@ -317,6 +325,7 @@ export class Renderer {
 
     // dry land (Era VI+)
     if (env.land) this.terrain.drawGround(ctx, env, era, minX, minY, maxX, maxY);
+    if (env.fires.length) this.drawFires(ctx, env, minX, minY, maxX, maxY, false);
 
     // the edge of the charted world: the view dims and falls away
     if (minX < 0 || minY < 0 || maxX > WORLD_W || maxY > WORLD_H) {
@@ -466,9 +475,10 @@ export class Renderer {
       drawOrganism(ctx, o.sp.look, o.x, o.y, o.r * scale, {
         seed: o.seed, t: t + o.phase, speed: clamp(spd, 0, 1.5), alpha,
         angle: o.angle, hurt: o.hurtT > 0 ? o.hurtT * 3 : 0, flash: o.stunT > 0 ? 0.25 : 0,
-        detail: screenR > 14 ? 1 : screenR > 5 ? 0.5 : 0.1, windup: o.windupT > 0 ? 1 : 0,
+        detail: screenR > 26 ? 1 : screenR > 12 ? 0.6 : screenR > 5 ? 0.5 : 0.1, windup: o.windupT > 0 ? 1 : 0,
         dentA, dentK, divide: o.divideT > 0 ? o.divideT : 0, lysis: dying ? Math.min(1, o.dyingT * 1.2) : 0,
         alarm: o.mode === 'flee' ? 1 : 0, ground: env.land && env.isLand(o.x, o.y) ? 1 : 0,
+        decay: o.sp.carrion ? 1 - o.hp / o.maxHp : 0,
       });
     }
 
@@ -501,8 +511,8 @@ export class Renderer {
     // player
     if (game.state === 'metamorph') {
       if (!this.metaOld) this.metaOld = this.shownLook ?? p.look;
-      if (game.metaT < META_SWAP) drawMetamorph(ctx, p, game.metaEra, game.metaT, this.metaOld, t, z);
-      else { this.bodyScale = emergeScale(game.metaT); this.drawPlayer(game, t, dt); this.bodyScale = 1; drawMetamorph(ctx, p, game.metaEra, game.metaT, this.metaOld, t, z); }
+      if (game.metaT < metaSwapFor(game.metaEra)) drawMetamorph(ctx, p, game.metaEra, game.metaT, this.metaOld, t, z);
+      else { this.bodyScale = emergeScale(game.metaT, game.metaEra); this.drawPlayer(game, t, dt); this.bodyScale = 1; drawMetamorph(ctx, p, game.metaEra, game.metaT, this.metaOld, t, z); }
     } else {
       this.metaOld = null;
       if (game.state !== 'title' && (p.alive || game.state === 'dead')) this.drawPlayer(game, t, dt);
@@ -511,8 +521,10 @@ export class Renderer {
     // crowns of the tall plants pass over everything that walks
     if (env.land) {
       this.terrain.drawCanopy(ctx, env, era, minX, minY, maxX, maxY, p.x, p.y, p.r);
-      if (era >= 8) this.terrain.drawFlyover(ctx, cx, cy, this.viewRadiusWorld(), this.time);
+      if (era === 8 || era === 10) this.terrain.drawFlyover(ctx, cx, cy, this.viewRadiusWorld(), this.time, era);
     }
+    // smoke rises from the fires above everything
+    if (env.fires.length) this.drawFires(ctx, env, minX, minY, maxX, maxY, true);
 
     // indicators: hunting threat halo / edible hint (above the canopy, so a hunter is never hidden)
     if (p.alive && game.state !== 'title') {
@@ -561,7 +573,12 @@ export class Renderer {
     ctx.globalAlpha = 1;
 
     // weather over dry land: cloud shadows, warm light, drifting seed
-    this.terrain.drawAtmosphere(ctx, w, h, cx, cy, z, this.time);
+    this.terrain.drawAtmosphere(ctx, w, h, cx, cy, z, this.time, env.winter);
+    // the impact winter: the light goes brown and grey, and ash falls
+    if (env.winter > 0.01) this.drawWinter(ctx, w, h, cx, cy, z, env.winter);
+    // Era VIII, late: something new and bright in the sky, a little larger every night
+    if (era === 8 && game.state !== 'metamorph' && game.player.growthFrac > 0.55) this.drawBolide(ctx, w, h, (game.player.growthFrac - 0.55) / 0.45, false);
+    if (game.state === 'metamorph' && game.metaEra === 9) this.drawImpactSky(ctx, w, h, game.metaT);
 
     // darkness of the abyss: visibility shrinks around the player
     const dark = game.state === 'title' ? 0 : clamp(env.darkness(p.x, p.y) - p.stats.vision * 0.6, 0, 0.95);
@@ -666,8 +683,15 @@ export class Renderer {
         ctx.stroke();
       }
     }
-    // colony satellites
-    for (const s of p.satellites) {
+    // colony satellites (for a social mammal: its kin, walking with it)
+    const kin = !!look.mammal || isLandBody(look);
+    if (kin) {
+      for (const s of p.satellites) {
+        if (!s.alive) continue;
+        drawOrganism(ctx, { ...look, social: 0 }, s.x, s.y, p.r * 0.5, { seed: s.a * 10, t: t + s.a, speed: spd, angle: p.angle, detail: 0.6, ground: this.playerGround });
+      }
+    }
+    for (const s of kin ? [] : p.satellites) {
       if (!s.alive) {
         ctx.strokeStyle = rgba(look.membrane, 0.2);
         ctx.lineWidth = 1 / z;
@@ -714,9 +738,12 @@ export class Renderer {
       const d = Math.hypot(r.x - p.x, r.y - p.y) - r.r;
       if (d < p.r * 0.8 && d < best) { best = d; dentA = Math.atan2(r.y - p.y, r.x - p.x) - p.angle; dentK = 0.16 * (1 - Math.max(0, d) / (p.r * 0.8)); }
     }
-    drawOrganism(ctx, look, p.x, p.y, p.r * (1 + transform * 0.12) * this.bodyScale, {
+    // dug in: an earthen mound with only the back showing
+    const dug = p.burrowT > 0 ? Math.min(1, p.burrowT * 3, (4.5 * p.stats.burrowMult - p.burrowT + 0.01) * 4) : 0;
+    if (dug > 0) this.drawMound(ctx, p.x, p.y, p.r, dug, t);
+    drawOrganism(ctx, look, p.x, p.y, p.r * (1 + transform * 0.12) * this.bodyScale * (1 - dug * 0.25), {
       dentA, dentK, food: this.food,
-      seed: 3.7, t, speed: spd, angle: p.angle, alpha: deadK ? (p.hiddenT > 0 || (p.stats.stealth > 0 && p.stillT > 0.6) ? 0.55 : 1) : 0.35,
+      seed: 3.7, t, speed: spd, angle: p.angle, alpha: deadK ? (dug > 0 ? 1 - dug * 0.65 : p.climbK > 0.6 ? 0.8 : p.hiddenT > 0 || (p.stats.stealth > 0 && p.stillT > 0.6) ? 0.55 : 1) : 0.35,
       hurt: p.hurtT > 0 ? p.hurtT * 2.5 : 0, flash: transform * 0.8, engulf: p.engulfT > 0 ? 1 : 0,
       harden: p.hardenT > 0 ? 0.6 + 0.4 * Math.sin(t * 12) : 0, pulse: Math.max(p.eatPulse, p.growPulse), detail: 1, ground: this.playerGround,
     });
@@ -802,6 +829,160 @@ export class Renderer {
         ctx.fillText(s.name.toUpperCase(), o.x, o.y + R * 1.28 + 14 / z);
       }
     }
+  }
+
+  /** The impact has begun: choose the bolide's bearing. */
+  impact() { this.impactDir = 0.35 + Math.random() * 0.5; }
+
+  /** Screen-space impact: the bolide crosses the sky, the flash, the shockwave, then the dust closes in. */
+  private drawImpactSky(ctx: CanvasRenderingContext2D, w: number, h: number, mt: number) {
+    const seg = (a: number, b: number) => clamp((mt - a) / (b - a), 0, 1);
+    // the sky reddens as the thing comes down
+    ctx.fillStyle = `rgba(255,120,60,${0.18 * seg(0.3, 2.3) * (1 - seg(3, 4.5))})`;
+    ctx.fillRect(0, 0, w, h);
+    if (mt < 2.45) this.drawBolide(ctx, w, h, mt / 2.45, true);
+    const flash = seg(2.3, 2.42) * (1 - seg(2.5, 3.6));
+    if (flash > 0) { ctx.fillStyle = `rgba(255,250,235,${flash})`; ctx.fillRect(0, 0, w, h); }
+    if (mt > 2.4) {
+      // the shockwave rolls across from the horizon, with fire in it
+      const k = seg(2.4, 4.4);
+      const ox = w * (0.5 + Math.cos(this.impactDir) * 0.9), oy = h * (0.5 - Math.sin(this.impactDir) * 0.9);
+      const R = Math.hypot(w, h) * (0.15 + k * 1.4);
+      ctx.strokeStyle = `rgba(255,214,160,${0.7 * (1 - k)})`;
+      ctx.lineWidth = 30 * (1 - k) + 4;
+      ctx.beginPath(); ctx.arc(ox, oy, R, 0, TAU); ctx.stroke();
+      const g = ctx.createRadialGradient(ox, oy, R * 0.6, ox, oy, R);
+      g.addColorStop(0, 'rgba(90,50,30,0)');
+      g.addColorStop(1, `rgba(120,70,40,${0.35 * (1 - k)})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      // ejecta coming back down: streaks of fire across the whole sky
+      const n = 26, rk = seg(2.6, 5.6);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const ph = (i * 0.618 + rk * 1.7) % 1;
+        const a = 2.1 + Math.sin(i * 3.1) * 0.15;
+        const x = ((i * 0.379) % 1) * w * 1.3 - w * 0.15 + Math.cos(a) * ph * h * 0.8, y = -h * 0.1 + ph * h * 1.2;
+        const len = 30 + (i % 4) * 18;
+        ctx.strokeStyle = `rgba(255,${150 + (i % 3) * 30},90,${0.75 * Math.sin(ph * Math.PI) * rk * (1 - seg(5.4, 6.4))})`;
+        ctx.lineWidth = 1.5 + (i % 3);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(a) * len, y - Math.sin(a) * len); ctx.stroke();
+      }
+      // the dust wall closing over the sun
+      const dust = seg(2.8, 4.2);
+      ctx.fillStyle = `rgba(60,48,40,${0.55 * dust * (1 - seg(4.6, 6.4) * 0.5)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+
+  /** The bolide: a point of light with a tail. `k` 0..1 is how close it is; `falling` sends it across the sky. */
+  private drawBolide(ctx: CanvasRenderingContext2D, w: number, h: number, k: number, falling: boolean) {
+    const a = this.impactDir;
+    let x: number, y: number, size: number, tail: number;
+    if (falling) {
+      const e = k * k;
+      x = w * (0.15 + 0.95 * e); y = h * (0.05 + 0.32 * e) - Math.sin(a) * 30;
+      size = 4 + 30 * e; tail = 60 + 520 * e;
+    } else {
+      // a new star, low in the upper sky, slowly growing a tail
+      x = w * 0.78; y = h * 0.1; size = 1.5 + 3.5 * k; tail = 6 + 40 * k;
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    const ang = Math.atan2(h * 0.32, w * 0.95) + Math.PI;
+    const g = ctx.createLinearGradient(x, y, x + Math.cos(ang) * tail, y + Math.sin(ang) * tail);
+    g.addColorStop(0, `rgba(255,236,200,${falling ? 0.95 : 0.6})`);
+    g.addColorStop(1, 'rgba(255,140,80,0)');
+    ctx.strokeStyle = g;
+    ctx.lineWidth = size * 0.9;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(ang) * tail, y + Math.sin(ang) * tail); ctx.stroke();
+    drawGlow(ctx, '#fff2d8', x, y, size * 4, falling ? 0.9 : 0.5 + 0.2 * Math.sin(this.time * 3));
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /** The impact winter over the whole view: a brown-grey grade and ash falling through it. */
+  private drawWinter(ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, z: number, winter: number) {
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = mixHex('#ffffff', '#a8968a', Math.min(1, winter));
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+    // a low, hazy sky: thicker toward the top of the view
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, `rgba(84,70,62,${0.24 * winter})`);
+    g.addColorStop(1, `rgba(84,70,62,${0.04 * winter})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // ash
+    ctx.fillStyle = '#d8d0c8';
+    for (const s of this.ash) {
+      const px = mod(s.x * w * 1.3 - cx * z * s.d * 0.4 + this.time * 14 * s.d + Math.sin(this.time * 0.6 + s.y * 9) * 10, w * 1.3) - w * 0.15;
+      const py = mod(s.y * h * 1.3 - cy * z * s.d * 0.4 + this.time * 20 * s.d, h * 1.3) - h * 0.15;
+      ctx.globalAlpha = s.a * winter;
+      ctx.fillRect(px, py, s.s * s.d * 1.4, s.s * s.d * 1.4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Wildfires: scorched ground and a ragged front of flame; with `smoke`, the plume and embers above. */
+  private drawFires(ctx: CanvasRenderingContext2D, env: Game['env'], minX: number, minY: number, maxX: number, maxY: number, smoke: boolean) {
+    const t = env.time;
+    for (const f of env.fires) {
+      const R = f.r * 1.8;
+      if (f.x + R < minX || f.x - R > maxX || f.y + R < minY || f.y - R > maxY) continue;
+      const k = fireStrength(f);
+      if (smoke) {
+        // smoke leans away downwind; embers spark up off the front
+        const wx = f.vx, wy = f.vy, wl = Math.hypot(wx, wy) || 1;
+        for (let i = 0; i < 7; i++) {
+          const u = ((t * 0.12 + i / 7) % 1);
+          const sx = f.x + (wx / wl) * f.r * (0.3 + u * 1.6) + Math.sin(i * 2 + t * 0.3) * f.r * 0.2, sy = f.y + (wy / wl) * f.r * (0.3 + u * 1.6) - u * f.r * 0.3;
+          drawGlow(ctx, '#3a3430', sx, sy, f.r * (0.45 + u * 0.7), 0.35 * k * Math.sin(u * Math.PI));
+        }
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#ffb060';
+        for (let i = 0; i < 14; i++) {
+          const u = (t * 0.5 + i * 0.137) % 1, a = f.seed + i * 2.4;
+          const ex = f.x + Math.cos(a) * f.r * 0.7 + (f.vx / (Math.hypot(f.vx, f.vy) || 1)) * u * f.r * 0.8, ey = f.y + Math.sin(a) * f.r * 0.7 - u * f.r * 0.4;
+          ctx.globalAlpha = k * (1 - u) * 0.8;
+          ctx.beginPath(); ctx.arc(ex, ey, f.r * 0.015, 0, TAU); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        continue;
+      }
+      // the burned ground it leaves behind (soft-edged), and the glow under the flames
+      const sg = ctx.createRadialGradient(f.x - f.vx * 2, f.y - f.vy * 2, f.r * 0.2, f.x - f.vx * 2, f.y - f.vy * 2, f.r * 1.15);
+      const sa = 0.5 * Math.min(1, f.age / 4);
+      sg.addColorStop(0, `rgba(18,12,9,${sa})`); sg.addColorStop(0.7, `rgba(24,16,11,${sa * 0.8})`); sg.addColorStop(1, 'rgba(24,16,11,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath(); ctx.arc(f.x - f.vx * 2, f.y - f.vy * 2, f.r * 1.15, 0, TAU); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(ctx, '#ff5a1a', f.x, f.y, f.r * 1.5, 0.42 * k);
+      // the front: a ragged ring of overlapping fire, brightest on the downwind side, every patch flickering on its own
+      const wa = Math.atan2(f.vy, f.vx);
+      const n = 40;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU + f.seed;
+        const rr = f.r * (0.74 + 0.16 * Math.sin(a * 3 + f.seed) + 0.05 * Math.sin(t * 6 + i * 1.7));
+        const fx = f.x + Math.cos(a) * rr, fy = f.y + Math.sin(a) * rr;
+        const lead = 0.55 + 0.45 * Math.max(0, Math.cos(a - wa));
+        const fl = f.r * (0.2 + 0.09 * Math.sin(t * 8 + i * 2.3) + 0.05 * Math.sin(t * 13 + i)) * k * lead;
+        drawGlow(ctx, i % 3 ? '#ff7a28' : '#ff4a14', fx, fy, fl * 1.7, 0.55 * k);
+        drawGlow(ctx, '#ffc060', fx + Math.cos(wa) * fl * 0.3, fy + Math.sin(wa) * fl * 0.3, fl * 0.8, 0.65 * k);
+        if (i % 2 === 0) drawGlow(ctx, '#fff4c8', fx, fy, fl * 0.35, 0.7 * k);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  /** A burrow: fresh earth heaped around the hole. */
+  private drawMound(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, k: number, t: number) {
+    const g = ctx.createRadialGradient(x - r * 0.2, y - r * 0.25, r * 0.2, x, y, r * 1.35);
+    g.addColorStop(0, `rgba(150,118,80,${0.95 * k})`);
+    g.addColorStop(0.7, `rgba(96,72,46,${0.95 * k})`);
+    g.addColorStop(1, 'rgba(60,44,28,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r * 1.35, 0, TAU); ctx.fill();
+    ctx.fillStyle = `rgba(70,52,34,${0.9 * k})`;
+    for (let i = 0; i < 12; i++) { const a = i * 2.39996 + 0.3, d = r * (0.9 + (i % 3) * 0.15); ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, r * (0.08 + (i % 4) * 0.025) * (1 + 0.05 * Math.sin(t * 3 + i)), 0, TAU); ctx.fill(); }
   }
 
   /** Food vacuoles: digest over a few seconds. */
@@ -899,6 +1080,8 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 }
+
+function isLandBody(l: Look) { return l.body === 'swimmer' && !!l.vertebrate && (l.legs || 0) >= 1; }
 
 function easeInOut(k: number) { return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; }
 

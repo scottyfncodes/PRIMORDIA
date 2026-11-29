@@ -1,0 +1,214 @@
+{
+ "count": 16,
+ "mean_distinctness": 0.2123,
+ "most_alike": [
+  [
+   "compy",
+   "sickleclaw",
+   0.892
+  ],
+  [
+   "crested",
+   "gorgon",
+   0.8414
+  ],
+  [
+   "glider",
+   "skink",
+   0.8358
+  ],
+  [
+   "crested",
+   "plated",
+   0.8109
+  ],
+  [
+   "phytosaur",
+   "skink",
+   0.7747
+  ],
+  [
+   "gorgon",
+   "tyrant",
+   0.7721
+  ],
+  [
+   "crested",
+   "tyrant",
+   0.7675
+  ],
+  [
+   "compy",
+   "spino",
+   0.7589
+  ],
+  [
+   "mudskipper",
+   "skink",
+   0.7588
+  ],
+  [
+   "sickleclaw",
+   "spino",
+   0.7518
+  ]
+ ],
+ "nearest": {
+  "compy": [
+   "sickleclaw",
+   0.892
+  ],
+  "crested": [
+   "gorgon",
+   0.8414
+  ],
+  "dawnbird": [
+   "glider",
+   0.7319
+  ],
+  "glider": [
+   "skink",
+   0.8358
+  ],
+  "gorgon": [
+   "crested",
+   0.8414
+  ],
+  "grazer": [
+   "shieldback",
+   0.7305
+  ],
+  "longneck": [
+   "crested",
+   0.7042
+  ],
+  "mudskipper": [
+   "skink",
+   0.7588
+  ],
+  "phytosaur": [
+   "skink",
+   0.7747
+  ],
+  "plated": [
+   "crested",
+   0.8109
+  ],
+  "rival": [
+   "mudskipper",
+   0.6916
+  ],
+  "shieldback": [
+   "grazer",
+   0.7305
+  ],
+  "sickleclaw": [
+   "compy",
+   0.892
+  ],
+  "skink": [
+   "glider",
+   0.8358
+  ],
+  "spino": [
+   "compy",
+   0.7589
+  ],
+  "tyrant": [
+   "gorgon",
+   0.7721
+  ]
+ },
+ "distinctness": {
+  "compy": 0.108,
+  "crested": 0.1586,
+  "dawnbird": 0.2681,
+  "glider": 0.1642,
+  "gorgon": 0.1586,
+  "grazer": 0.2695,
+  "longneck": 0.2958,
+  "mudskipper": 0.2412,
+  "phytosaur": 0.2253,
+  "plated": 0.1891,
+  "rival": 0.3084,
+  "shieldback": 0.2695,
+  "sickleclaw": 0.108,
+  "skink": 0.1642,
+  "spino": 0.2411,
+  "tyrant": 0.2279
+ },
+ "baseline": {
+  "count": 16,
+  "mean_distinctness": 0.1735,
+  "most_alike": [
+   [
+    "phytosaur",
+    "spino",
+    0.8962
+   ],
+   [
+    "crested",
+    "tyrant",
+    0.8844
+   ],
+   [
+    "crested",
+    "plated",
+    0.8728
+   ],
+   [
+    "crested",
+    "glider",
+    0.8615
+   ],
+   [
+    "grazer",
+    "shieldback",
+    0.8441
+   ],
+   [
+    "mudskipper",
+    "rival",
+    0.8329
+   ],
+   [
+    "plated",
+    "tyrant",
+    0.8299
+   ],
+   [
+    "glider",
+    "tyrant",
+    0.8252
+   ],
+   [
+    "glider",
+    "plated",
+    0.8125
+   ],
+   [
+    "compy",
+    "phytosaur",
+    0.808
+   ]
+  ],
+  "change_per_sprite": {
+   "compy": -0.084,
+   "crested": 0.043,
+   "dawnbird": 0.0247,
+   "glider": 0.0257,
+   "gorgon": -0.0705,
+   "grazer": 0.1136,
+   "longneck": 0.0119,
+   "mudskipper": 0.0741,
+   "phytosaur": 0.1215,
+   "plated": 0.0619,
+   "rival": 0.1413,
+   "shieldback": 0.1136,
+   "sickleclaw": -0.1084,
+   "skink": -0.0971,
+   "spino": 0.1373,
+   "tyrant": 0.1123
+  }
+ }
+}

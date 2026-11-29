@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
+  <title>burrow</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <line id="burrow" x1="3" y1="18" x2="21" y2="18" fill="none" stroke="#e8fffa" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="burrow-2" data-name="burrow" d="M5.5 18 C6.7 13.4 9.4 11 12 11 C14.6 11 17.3 13.4 18.5 18" fill="none" stroke="#e8fffa" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="burrow-3" data-name="burrow" d="M10 18 C10 16.895 10.895 16 12 16 C13.105 16 14 16.895 14 18" fill="none" stroke="#e8fffa" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="burrow-4" data-name="burrow" d="M7.5 7.5 L7.51 7.5 M11.5 4.8 L11.51 4.8 M16 7 L16.01 7" fill="none" stroke="#e8fffa" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

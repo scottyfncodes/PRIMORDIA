@@ -1,5 +1,5 @@
-import { clamp, dist2, rand, TAU } from '../engine/math';
-import { Environment, PLAYER_SPAWN, ZONES, type ZoneId } from '../sim/environment';
+import { clamp, damp, dist2, rand, TAU } from '../engine/math';
+import { Environment, PLAYER_SPAWN, zoneInfo, type ZoneId } from '../sim/environment';
 import { World, type PlayerLike } from '../sim/world';
 import type { Nutrient, Organism } from '../sim/entities';
 import { SPECIES_BY_ID, type SpeciesDef } from '../sim/species';
@@ -15,6 +15,11 @@ export type GameState = 'title' | 'playing' | 'paused' | 'evolve' | 'leap' | 'me
 /** Metamorphosis timing (seconds): the body encysts, transforms at META_SWAP, then emerges. */
 export const META_SWAP = 1.9;
 export const META_DUR = 3.6;
+/** The impact (into Era IX) is not a metamorphosis but a catastrophe: it gets a longer, slower cinematic. */
+export const IMPACT_SWAP = 3.4;
+export const IMPACT_DUR = 6.4;
+export const metaSwapFor = (era: number) => (era === 9 ? IMPACT_SWAP : META_SWAP);
+export const metaDurFor = (era: number) => (era === 9 ? IMPACT_DUR : META_DUR);
 
 export interface InputState {
   mx: number;
@@ -45,7 +50,9 @@ export type GameEvent =
   | { type: 'strikeHit'; x: number; y: number; r: number; kill: boolean }
   | { type: 'tongue'; x1: number; y1: number; x2: number; y2: number }
   | { type: 'revive'; x: number; y: number }
-  | { type: 'grow'; stage: number };
+  | { type: 'grow'; stage: number }
+  | { type: 'scavenge'; x: number; y: number; r: number; done: boolean }
+  | { type: 'impact' };
 
 export interface RunStats {
   time: number;
@@ -71,6 +78,12 @@ const INLAND_VII = 900;
 /** Era VIII: the land is a continent now, with a lake at its heart. */
 const INLAND_VIII = 1900;
 const inlandFor = (era: number) => (era >= 8 ? INLAND_VIII : era >= 7 ? INLAND_VII : 0);
+/** Depth of the impact winter: total at the impact, lifting as the survivors grow, gone early in the age of mammals. */
+export function winterFor(era: number, growthFrac: number) {
+  if (era === 9) return clamp(1 - 0.8 * growthFrac, 0.2, 1);
+  if (era === 10) return clamp(0.3 - 0.75 * growthFrac, 0, 0.3);
+  return 0;
+}
 /** Gentle Tides assist: damage and metabolic drain multipliers. */
 const ASSIST_DAMAGE = 0.6;
 const ASSIST_DRAIN = 0.8;
@@ -96,6 +109,14 @@ export const MILESTONES: Record<string, { name: string; desc: string; dna: numbe
   era6: { name: 'First Steps', desc: 'Reached the Land Transition (Era VI).', dna: 0 },
   era7: { name: 'The Dry World', desc: 'Became a reptile, free of the water (Era VII).', dna: 0 },
   era8: { name: 'Thunder on the Plain', desc: 'Became a dinosaur (Era VIII).', dna: 0 },
+  era9: { name: 'The Survivors', desc: 'Lived through the end of the dinosaurs (Era IX). A survivor\'s inheritance: enough DNA for a first adaptation.', dna: 250 },
+  era10: { name: 'Warm Blood', desc: 'Entered the Age of Mammals (Era X).', dna: 0 },
+  feast: { name: 'Feast of Giants', desc: 'Picked a fallen titan to the bone.', dna: 40 },
+  burrowed: { name: 'Gone to Ground', desc: 'Dug in while a hunter was on your trail.', dna: 25 },
+  sunreturns: { name: 'The Sun Returns', desc: 'Grew to full size as the ash cleared.', dna: 50 },
+  canopy: { name: 'Into the Trees', desc: 'Climbed into the forest canopy.', dna: 25 },
+  terror: { name: 'Clipped Wings', desc: 'Brought down a Terror Bird.', dna: 90 },
+  leviathan: { name: 'Leviathan', desc: 'Wore down a King Lizard Whale.', dna: 120 },
   kingslayer: { name: 'Kingslayer', desc: 'Brought down a Tyrant King.', dna: 120 },
   giantfall: { name: 'The Fall of a Giant', desc: 'Wore down a Longneck Titan.', dna: 90 },
   rout: { name: 'The Ground Shook', desc: 'Sent three hunters running with a single roar.', dna: 40 },
@@ -154,19 +175,27 @@ export class Game {
       predatorDeter: p.stats.predatorDeter + (p.hardenT > 0 ? 0.3 : 0),
       detectability: p.stats.detectability,
       lure: p.stats.lure,
-      hidden: p.hiddenT > 0 || (p.stats.stealth > 0 && p.stillT > 0.6),
+      hidden: p.hiddenT > 0 || p.burrowT > 0 || p.climbK > 0.6 || (p.stats.stealth > 0 && p.stillT > 0.6),
       reaction: p.stats.reaction,
       onLand: p.onLand,
     };
+  }
+
+  /** Shape the world for an era: coastline, continent, lake, river and the impact winter. */
+  private shapeWorld(era: number, growthFrac = 0) {
+    this.env.land = era >= 6;
+    this.env.inland = inlandFor(era);
+    this.env.lake = era >= 8;
+    this.env.river = era >= 10;
+    this.env.winter = winterFor(era, growthFrac);
+    this.env.fires.length = 0;
   }
 
   /** Resume a saved life: the lineage is restored and a fresh ecosystem grows around it. */
   resumeRun(s: RunSnapshot) {
     const era = ERAS[s.player.eraIndex - 1];
     this.env.setScale(era.worldScale);
-    this.env.land = s.player.eraIndex >= 6;
-    this.env.inland = inlandFor(s.player.eraIndex);
-    this.env.lake = s.player.eraIndex >= 8;
+    this.shapeWorld(s.player.eraIndex, clamp(s.player.growth / era.growthNeeded, 0, 1));
     this.player.reset(s.player.x, s.player.y);
     this.run = newRunStats();
     restoreInto(this, s);
@@ -174,7 +203,7 @@ export class Game {
     p.x = clamp(p.x, p.r, this.env.w - p.r); p.y = clamp(p.y, p.r, this.env.h - p.r);
     this.world.reset(era);
     this.world.runTime = 999;
-    this.offers = generateOffers(p.traits, p.eraIndex);
+    this.offers = this.newOffers();
     this.pendingLeapForm = null;
     this.leapBlockedHint = false;
     this.events.length = 0;
@@ -193,9 +222,7 @@ export class Game {
 
   newRun() {
     this.env.setScale(1);
-    this.env.land = false;
-    this.env.inland = 0;
-    this.env.lake = false;
+    this.shapeWorld(1);
     this.player.reset(PLAYER_SPAWN.x + rand(-80, 80), PLAYER_SPAWN.y + rand(-80, 80));
     this.world.reset(ERAS[0]);
     this.player.form = formFor(1, 'opportunist');
@@ -241,9 +268,7 @@ export class Game {
   startAttract() {
     this.state = 'title';
     this.env.setScale(1);
-    this.env.land = false;
-    this.env.inland = 0;
-    this.env.lake = false;
+    this.shapeWorld(1);
     this.world.reset(ERAS[0]);
     this.world.runTime = 120;
     this.world.cx = PLAYER_SPAWN.x; this.world.cy = PLAYER_SPAWN.y;
@@ -267,6 +292,7 @@ export class Game {
     this.run.time += dt;
     this.world.cx = p.x; this.world.cy = p.y; this.world.viewR = this.viewR;
 
+    this.updateWinter(dt);
     this.updatePlayerMovement(dt, input);
     this.updateAbilities(dt, input);
     this.world.update(dt, this.playerLike);
@@ -284,6 +310,31 @@ export class Game {
     this.progression(dt);
     this.progress.tick(dt);
     if (p.hp <= 0) this.die();
+  }
+
+  /** Era IX–X: the sky clears as the survivors grow; wildfires flare on the land, drift and burn out. */
+  private updateWinter(dt: number) {
+    const p = this.player, env = this.env;
+    env.winter = damp(env.winter, winterFor(p.eraIndex, p.growthFrac), 0.6, dt);
+    const fires = env.fires;
+    for (let i = fires.length - 1; i >= 0; i--) {
+      const f = fires[i];
+      f.age += dt;
+      f.x += f.vx * dt; f.y += f.vy * dt;
+      // a front cannot burn across water
+      if (f.age > f.life || !env.isLand(f.x, f.y)) fires.splice(i, 1);
+    }
+    if (p.eraIndex !== 9 || !p.alive) return;
+    // fires are fewer as the winter's first, driest years pass; never more than a few, never on top of you
+    const want = Math.round(1 + 2.5 * env.winter);
+    if (fires.length < want && Math.random() < dt * 0.25) {
+      const a = rand(0, TAU), d = p.r * rand(9, 15);
+      const x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
+      if (env.isLand(x, y)) {
+        const wind = 0.6 + Math.sin(env.time * 0.01) * 0.4;
+        fires.push({ x, y, r: p.r * rand(2.4, 3.6), vx: Math.cos(wind) * p.r * 0.35, vy: Math.sin(wind) * p.r * 0.35, age: 0, life: rand(26, 40), seed: Math.random() * 100 });
+      }
+    }
   }
 
   private updatePlayerMovement(dt: number, input: InputState) {
@@ -335,7 +386,14 @@ export class Game {
       s.a += dt * 0.9;
       const a = s.a;
       const d = p.r * (1.55 + ns * 0.1);
-      const tx2 = p.x + Math.cos(a) * d, ty2 = p.y + Math.sin(a) * d;
+      let tx2 = p.x + Math.cos(a) * d, ty2 = p.y + Math.sin(a) * d;
+      if (p.look.mammal) {
+        // kin walk with you, in a loose wedge behind and to either side
+        const row = Math.floor(i / 2) + 1, side = i % 2 ? 1 : -1;
+        const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
+        tx2 = p.x - ca * p.r * 1.7 * row - sa * side * p.r * 1.3 * row;
+        ty2 = p.y - sa * p.r * 1.7 * row + ca * side * p.r * 1.3 * row;
+      }
       s.x += (tx2 - s.x) * Math.min(1, dt * 8);
       s.y += (ty2 - s.y) * Math.min(1, dt * 8);
       if (!s.alive) { s.regrow -= dt; if (s.regrow <= 0) s.alive = true; }
@@ -364,6 +422,12 @@ export class Game {
     const p = this.player, st = p.stats;
     for (const k of Object.keys(p.cooldowns) as AbilityId[]) p.cooldowns[k] -= dt;
     p.engulfT -= dt; p.hardenT -= dt; p.strikeT -= dt; p.hiddenT -= dt;
+    if (p.burrowT > 0) { p.burrowT -= dt; if (p.burrowT <= 0) { p.burrowT = 0; this.events.push({ type: 'ability', id: 'burrow', x: p.x, y: p.y, r: p.r }); } }
+    p.scavengeT -= dt;
+    // climbing: among the trees a climber is up and out of reach of whatever walks below
+    const canopy = p.stats.climb > 0 && p.onLand && this.env.forest(p.x, p.y) > 0.56 && p.burrowT <= 0;
+    p.climbK = damp(p.climbK, canopy ? 1 : 0, 4, dt);
+    if (p.climbK > 0.6) this.milestone('canopy');
     if (p.pulseT >= 0) { p.pulseT += dt; if (p.pulseT > 1.2) p.pulseT = -1; }
     for (const id of st.abilities) {
       if (!input.abilities[id]) continue;
@@ -459,6 +523,15 @@ export class Game {
         }
       }
       if (routed >= 3) this.milestone('rout');
+    } else if (id === 'burrow') {
+      if (p.burrowT > 0) { p.burrowT = 0.01; p.cooldowns.burrow = Math.min(p.cooldowns.burrow, 2); return; }
+      p.burrowT = 4.5 * p.stats.burrowMult;
+      p.vx *= 0.1; p.vy *= 0.1;
+      let tracked = false;
+      for (const o of this.world.queryOrganisms(p.x, p.y, p.r * 14, this.tmp)) {
+        if (o.targetIsPlayer) { tracked = true; o.target = null; o.targetIsPlayer = false; o.mode = 'wander'; o.restT = 3.5; o.windupT = 0; o.lungeT = 0; }
+      }
+      if (tracked) this.milestone('burrowed');
     } else if (id === 'ink') {
       this.world.addCloud(p.x, p.y, p.r * 6, 0, 'ink');
       p.hiddenT = 2.8;
@@ -504,6 +577,8 @@ export class Game {
 
   private interactions(dt: number) {
     const p = this.player, st = p.stats;
+    // dug in: nothing above ground can touch you, and you can touch nothing
+    if (p.burrowT > 0) return;
     const reach = p.r * (p.engulfT > 0 ? 1.35 : p.strikeT > 0 ? 1.4 : 1);
     const near = this.world.queryOrganisms(p.x, p.y, reach + 10, this.tmp);
     for (const o of near) {
@@ -511,6 +586,7 @@ export class Game {
       const d = Math.sqrt(dist2(o.x, o.y, p.x, p.y));
       const touching = d < reach + o.r * 0.9;
       if (!touching) continue;
+      if (o.sp.carrion) { this.scavenge(o, dt); this.separate(o, 'ok'); continue; }
       const verdict = this.canEat(o);
       // food is eaten on contact. (The second test matters for big bodies: beyond a quarter of your size, prey
       // used to be shoved ahead by the separation push before it could ever get close enough to swallow.)
@@ -541,23 +617,7 @@ export class Game {
         this.events.push({ type: 'spiny', x: (p.x + o.x) / 2, y: (p.y + o.y) / 2 });
         this.hint('spiny', 'Spiny cells tear unprotected membranes — a Protective Membrane or Engulf gets past them', true);
       }
-      // soft separation with bounce feedback
-      const dx = p.x - o.x, dy = p.y - o.y;
-      const dd = Math.hypot(dx, dy) || 1;
-      const min = (p.r + o.r) * 0.92;
-      if (dd < min) {
-        const mp = p.r * p.r, mo = o.r * o.r;
-        const push = min - dd;
-        const kp = mo / (mp + mo), ko = mp / (mp + mo);
-        p.x += dx / dd * push * kp; p.y += dy / dd * push * kp;
-        o.x -= dx / dd * push * ko; o.y -= dy / dd * push * ko;
-        const vn = p.vx * (-dx / dd) + p.vy * (-dy / dd);
-        if (vn > 20) {
-          p.vx += dx / dd * vn * 0.9; p.vy += dy / dd * vn * 0.9;
-          if (verdict !== 'ok') this.events.push({ type: 'bounce', x: o.x, y: o.y, reason: verdict === 'spiny' ? 'spiny' : verdict === 'shelled' ? 'shelled' : 'size' });
-          if (verdict === 'shelled') this.hint('shelled', 'That shell is too hard — Pseudopods can engulf it', true);
-        }
-      }
+      this.separate(o, verdict);
     }
 
     // tentacles: stun & reel in small prey
@@ -591,6 +651,54 @@ export class Game {
     }
   }
 
+  /** Soft separation with bounce feedback. */
+  private separate(o: Organism, verdict: ReturnType<Game['canEat']>) {
+    const p = this.player;
+    const dx = p.x - o.x, dy = p.y - o.y;
+    const dd = Math.hypot(dx, dy) || 1;
+    const min = (p.r + o.r) * 0.92;
+    if (dd >= min) return;
+    const mp = p.r * p.r, mo = o.sp.sessile ? mp * 50 : o.r * o.r;
+    const push = min - dd;
+    const kp = mo / (mp + mo), ko = mp / (mp + mo);
+    p.x += dx / dd * push * kp; p.y += dy / dd * push * kp;
+    o.x -= dx / dd * push * ko; o.y -= dy / dd * push * ko;
+    const vn = p.vx * (-dx / dd) + p.vy * (-dy / dd);
+    if (vn > 20) {
+      p.vx += dx / dd * vn * 0.9; p.vy += dy / dd * vn * 0.9;
+      if (verdict !== 'ok') this.events.push({ type: 'bounce', x: o.x, y: o.y, reason: verdict === 'spiny' ? 'spiny' : verdict === 'shelled' ? 'shelled' : 'size' });
+      if (verdict === 'shelled') this.hint('shelled', 'That shell is too hard — Pseudopods can engulf it', true);
+    }
+  }
+
+  /**
+   * Feeding on a carcass (Era IX): the body is far too big to swallow, so you tear at it. Scavenging
+   * adaptations feed you faster and, since less is wasted, get more out of each carcass.
+   */
+  private scavenge(o: Organism, dt: number) {
+    const p = this.player, st = p.stats, e = p.era;
+    const k = st.scavenge;
+    p.energy = Math.min(p.maxEnergy, p.energy + p.maxEnergy * 0.07 * Math.sqrt(k) * dt);
+    p.growth += e.growthNeeded * 0.0045 * k * dt;
+    o.hp -= o.maxHp * 0.055 * Math.sqrt(k) * dt;
+    o.hurtT = 0.1;
+    const first = p.scavengeT <= 0;
+    p.scavengeT = 0.25;
+    this.observe(o);
+    if (first) {
+      this.events.push({ type: 'scavenge', x: o.x, y: o.y, r: o.r, done: false });
+      this.hint('!carrion', st.scavenge > 1 ? 'Your carrion gut makes short work of the dead' : 'A fallen giant: stay pressed against it to feed. A Carrion Gut feeds you twice as fast', true);
+    }
+    if (o.hp <= 0) {
+      this.world.kill(o, false);
+      this.gainDna(Math.round(o.sp.dna * 0.5));
+      this.run.eaten++;
+      this.progress.eatSpecies(o.sp.id);
+      this.events.push({ type: 'scavenge', x: o.x, y: o.y, r: o.r, done: true });
+      this.milestone('feast');
+    }
+  }
+
   private absorb(n: Nutrient, ax: number, ay: number) {
     const p = this.player;
     n.absorbT = 0; n.absorbX = ax; n.absorbY = ay;
@@ -616,7 +724,7 @@ export class Game {
     if (toxic) this.damage(p.maxHp * 0.18, 'toxin', o.sp);
     this.observe(o);
     const outgrown = Math.max(...o.sp.eras) < p.eraIndex;
-    const eraK = [1, 0.32, 0.2, 0.11, 0.07][p.eraIndex - 1] ?? 0.07;
+    const eraK = [1, 0.32, 0.2, 0.11, 0.07, 0.07, 0.07, 0.1, 0.1, 0.1][p.eraIndex - 1] ?? 0.1;
     const dnaRaw = o.sp.dna * Math.min(1.2, Math.max(0.25, rel * 1.6)) * (outgrown ? 0.3 : 1) * eraK;
     const dna = Math.floor(dnaRaw) + (Math.random() < dnaRaw % 1 ? 1 : 0);
     this.gainDna(dna);
@@ -635,6 +743,8 @@ export class Game {
     else if (id === 'titan') this.milestone('titan');
     else if (id === 'tyrant') this.milestone('kingslayer');
     else if (id === 'longneck') this.milestone('giantfall');
+    else if (id === 'terrorbird') this.milestone('terror');
+    else if (id === 'basilo') this.milestone('leviathan');
   }
 
   private takeBite(o: Organism) {
@@ -683,8 +793,22 @@ export class Game {
     const p = this.player, st = p.stats, e = p.era;
     const light = this.env.light(p.x, p.y);
     const speedFrac = clamp(Math.hypot(p.vx, p.vy) / (p.maxSpeed || 1), 0, 1.5);
-    let drain = e.drain * st.metabolism * (0.75 + speedFrac * 0.4);
+    let drain = e.drain * st.metabolism * (0.75 + speedFrac * 0.4 * (1 - st.runEfficiency));
     if (this.progress.data.settings.assist) drain *= ASSIST_DRAIN;
+    const winter = this.env.winter;
+    if (winter > 0.01 && p.burrowT <= 0) {
+      // the cold: fur and feathers hold heat in; bare scales let it go (the sea stays warmer than the land)
+      drain *= 1 + winter * 0.6 * clamp(1 - st.insulation, 0, 1.4) * (p.onLand ? 1 : 0.4);
+      // large, specialised bodies cost more than a dark world can feed
+      drain *= 1 + winter * (0.5 * Math.max(0, p.r / e.minR - 1) + 0.06 * this.specialisedLoad());
+      if (p.eraIndex === 9 && st.insulation < 0.5 && p.onLand) this.hint('!cold', 'The ash has hidden the sun and the cold is draining you. Fur, a small body, torpor and burrowing all help', true);
+    }
+    // torpor: a resting body burns low
+    if (st.torpor > 0 && p.stillT > 0.5) drain *= 1 - st.torpor;
+    // underground: a third of the cost; a burrow network turns up roots and grubs
+    if (p.burrowT > 0) { drain *= 0.33; if (st.burrowFeed) p.energy += e.drain * 0.5 * dt; }
+    // up in the trees there is fruit
+    if (p.climbK > 0.6) p.energy += e.drain * 0.5 * st.climb * (1 - winter) * dt;
     if (st.photo > 0) {
       if (light < 0.22) drain *= st.darkPenalty;
       if (light >= st.photoMinLight) {
@@ -703,7 +827,7 @@ export class Game {
         p.breath -= st.breathDrain * dt;
         if (st.bask > 0) {
           const still = Math.hypot(p.vx, p.vy) < p.maxSpeed * 0.3 ? 1 : 0.35;
-          const gain = st.bask * (e.drain / 1.25) * still * dt;
+          const gain = st.bask * (e.drain / 1.25) * still * dt * light;
           p.energy += gain; this.run.photoEnergy += gain;
           p.energy += drain * 0.15 * dt;
         }
@@ -720,7 +844,7 @@ export class Game {
     }
     if (p.energy <= 0) {
       p.energy = 0;
-      p.hp -= p.maxHp * 0.07 * dt;
+      p.hp -= p.maxHp * 0.07 * st.starveK * dt;
       p.sinceHurt = 0;
       this.run.lastDamage = { cause: 'starved', t: this.run.time, sp: null };
       this.hint('!starve', 'Out of energy! Eat something fast or you will starve', true);
@@ -728,22 +852,39 @@ export class Game {
       this.hint('!lowenergy', 'Energy is low — absorb nutrients or eat smaller cells', true);
     }
     // heat
-    const heat = this.env.heat(p.x, p.y);
+    const heat = p.burrowT > 0 ? 0 : this.env.heat(p.x, p.y);
     if (heat > 0.35) {
-      const dmg = (heat - 0.35) * 30 * (1 - st.heatResist) * dt * (1 + (p.eraIndex - 1) * 0.6);
+      // a wildfire burns hard but not instantly: several seconds in the heart of it, time to see it and get out
+      const fire = this.env.fires.length > 0 && p.onLand && this.env.fireHeat(p.x, p.y) > 0.35;
+      const dmg = (heat - 0.35) * 30 * (1 - st.heatResist) * dt * (fire ? 2.6 : 1 + (p.eraIndex - 1) * 0.6);
       if (dmg > 0.001) {
-        this.damage(dmg, 'heat', null);
+        this.damage(dmg, fire ? 'fire' : 'heat', null);
         p.heatT -= dt;
         if (p.heatT <= 0) { p.heatT = 0.4; this.events.push({ type: 'heat', x: p.x, y: p.y }); }
-        this.hint('!heat', 'Scalding vent water! A Protective Membrane or Contractile Vacuole resists heat', true);
+        if (this.env.fires.length && p.onLand) this.hint('!fire', 'Wildfire! Get clear of the flames — or Burrow and let it pass over you', true);
+        else this.hint('!heat', 'Scalding vent water! A Protective Membrane or Contractile Vacuole resists heat', true);
       }
     }
     // integrity regeneration
-    if (p.energy > p.maxEnergy * 0.35 && p.sinceHurt > 3) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.025 * st.regen * dt);
+    if ((p.energy > p.maxEnergy * 0.35 || (st.hibernate && p.stillT > 1)) && p.sinceHurt > 3) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.025 * st.regen * dt);
+  }
+
+  /** How many big-bodied specialisations the lineage carries (sails, plates, armour, long necks...). */
+  specialisedLoad() {
+    let n = 0;
+    for (const [id, lv] of Object.entries(this.player.traits)) if (TRAIT_BY_ID[id]?.specialized) n += lv;
+    return n;
+  }
+
+  /** Evolution offers for the current body (a larger brain sees one more). */
+  newOffers() {
+    const p = this.player;
+    return generateOffers(p.traits, p.eraIndex, 3 + p.stats.extraOffers);
   }
 
   gainDna(n: number) {
     if (n <= 0) return;
+    n = Math.round(n * this.player.stats.dnaMult);
     this.player.dna += n;
     this.player.dnaTotal += n;
     this.run.dna += n;
@@ -770,11 +911,14 @@ export class Game {
         const first = this.progress.discoverZone(z);
         const dna = r.zones.size > 1 ? 4 : 0;
         if (dna) this.gainDna(dna);
-        if (r.zones.size > 1 || first) this.events.push({ type: 'discover', kind: 'zone', title: ZONES[z].name, sub: ZONES[z].blurb, dna });
+        const land = zoneInfo(z, p.eraIndex);
+        if (r.zones.size > 1 || first) this.events.push({ type: 'discover', kind: 'zone', title: land.name, sub: land.blurb, dna });
         if (r.zones.size === 5) this.milestone('explorer');
       }
     }
     if (p.landT > 60) this.milestone('walker');
+    if (p.eraIndex === 9 && p.growthFrac >= 1) this.milestone('sunreturns');
+    if (p.eraIndex === 8 && p.growthFrac > 0.55) this.hint('!skylight', 'A new light is growing in the sky, brighter every night', true);
     if (r.time > 120) this.milestone('survive_120');
     if (r.time > 300) this.milestone('survive_300');
     if (r.time > 600) this.milestone('survive_600');
@@ -813,7 +957,7 @@ export class Game {
 
     // evolution availability
     const e = p.era;
-    if (this.offers.length === 0) this.offers = generateOffers(p.traits, p.eraIndex);
+    if (this.offers.length === 0) this.offers = this.newOffers();
     const minCost = this.offers.length ? Math.min(...this.offers.map((o) => o.cost)) : Infinity;
     if (p.dna >= minCost) {
       this.hint('evolve', 'Enough DNA to evolve! Tap the glowing helix to mutate', true);
@@ -831,7 +975,7 @@ export class Game {
     } else if (p.growthFrac >= 1 && p.eraIndex === MAX_PLAYABLE_ERA && !this.frontierShown) {
       this.frontierShown = true;
       this.milestone('frontier');
-      this.events.push({ type: 'hint', id: 'frontier', text: ERAS[MAX_PLAYABLE_ERA] ? `You have reached the edge of the known. Era ${ERAS[MAX_PLAYABLE_ERA].numeral} awaits in a future evolution of PRIMORDIA.` : 'You stand among the largest animals ever to walk the Earth. Far above, a new light is growing in the sky.' });
+      this.events.push({ type: 'hint', id: 'frontier', text: ERAS[MAX_PLAYABLE_ERA] ? `You have reached the edge of the known. Era ${ERAS[MAX_PLAYABLE_ERA].numeral} awaits in a future evolution of PRIMORDIA.` : 'Forest, river and plain, all of it warm-blooded. And somewhere in the branches a primate is turning its hand over, looking at it.' });
     }
   }
 
@@ -862,7 +1006,7 @@ export class Game {
     p.dna -= offer.cost;
     const lv = p.addTrait(offer.trait.id);
     const first = this.progress.discoverMutation(offer.trait.id, lv);
-    this.offers = generateOffers(p.traits, p.eraIndex);
+    this.offers = this.newOffers();
     this.evolveSnoozeDna = 0;
     this.events.push({ type: 'mutation', traitId: offer.trait.id, level: lv, first });
     this.milestone('first_mutation');
@@ -896,6 +1040,7 @@ export class Game {
     this.metaEra = p.eraIndex + 1;
     this.metaSwapped = false;
     p.vx *= 0.2; p.vy *= 0.2;
+    if (this.metaEra === 9) this.events.push({ type: 'impact' });
   }
 
   private updateMetamorph(dt: number) {
@@ -903,13 +1048,13 @@ export class Game {
     this.metaT += dt;
     p.vx *= Math.exp(-3 * dt); p.vy *= Math.exp(-3 * dt);
     p.x += p.vx * dt; p.y += p.vy * dt;
-    if (!this.metaSwapped && this.metaT >= META_SWAP) {
+    if (!this.metaSwapped && this.metaT >= metaSwapFor(this.metaEra)) {
       this.metaSwapped = true;
       this.state = 'leap';
       this.applyLeap();
       this.state = 'metamorph';
     }
-    if (this.metaT >= META_DUR) {
+    if (this.metaT >= metaDurFor(this.metaEra)) {
       this.metaT = -1;
       this.state = 'playing';
       this.safeT = 0;
@@ -931,7 +1076,9 @@ export class Game {
     p.transformT = 0;
     // the sea opens up: rescale geography so the larger body has room to roam
     const k = p.era.worldScale / this.env.scale;
-    if (Math.abs(k - 1) > 0.001) {
+    // the extinction and the radiation after it remake the living world even though the land stays the same size
+    const renewed = Math.abs(k - 1) > 0.001 || p.eraIndex >= 9;
+    if (renewed) {
       this.env.setScale(p.era.worldScale);
       p.x *= k; p.y *= k; p.vx = 0; p.vy = 0;
       p.trail.length = 0;
@@ -939,9 +1086,7 @@ export class Game {
       this.world.clearLife();
     }
     // Era VI: the sea gains a shoreline and dry land; Era VII: the continent grows
-    this.env.land = p.eraIndex >= 6;
-    this.env.inland = inlandFor(p.eraIndex);
-    this.env.lake = p.eraIndex >= 8;
+    this.shapeWorld(p.eraIndex);
     if (this.env.land && p.eraIndex < 7) {
       let guard = 0;
       while (this.env.isLand(p.x, p.y) && guard++ < 200) p.y += p.r;
@@ -950,15 +1095,17 @@ export class Game {
     this.world.setEra(p.era);
     this.world.cx = p.x; this.world.cy = p.y;
     // the camera pulls back after a leap; size the spawn bubble for the new body
-    this.viewR = Math.max(this.viewR, p.r * 24);
+    this.viewR = p.eraIndex >= 9 ? p.r * 24 : Math.max(this.viewR, p.r * 24);
     this.world.viewR = this.viewR;
     this.world.collideRocks(p);
-    if (Math.abs(k - 1) > 0.001) this.world.populate(p.x, p.y, p.r * 8);
+    if (renewed) this.world.populate(p.x, p.y, p.r * 8);
+    if (p.eraIndex === 9) this.hint('!winter', 'The sky is black with ash and the cold is coming. Stay small, stay fed — the fallen giants will feed you', true);
+    if (p.eraIndex === 10) this.hint('!mammals', 'Rain has come back, and with it forests, rivers and a world of warm-blooded life', true);
     this.progress.reachEra(p.eraIndex);
     const first = this.progress.discoverForm(p.form.id);
     this.run.formsReached.push(p.form.name);
     p.history.push({ era: p.eraIndex, formId: p.form.id, traits: [] });
-    this.offers = generateOffers(p.traits, p.eraIndex);
+    this.offers = this.newOffers();
     this.leapBlockedHint = false;
     this.milestone('era' + p.eraIndex);
     this.events.push({ type: 'leap', era: p.eraIndex, form: p.form, first });
@@ -1004,6 +1151,7 @@ export class Game {
     if (ld.cause === 'predator' && ld.sp) { cause = 'predator'; detail = `Consumed by a ${ld.sp.name}.`; r.killer = ld.sp; this.progress.killedBy(ld.sp.id); }
     else if (ld.cause === 'spines' && ld.sp) { cause = 'spines'; detail = `Shredded on the barbs of a ${ld.sp.name}.`; r.killer = ld.sp; }
     else if (ld.cause === 'toxin' && ld.sp) { cause = 'toxin'; detail = `Poisoned by the toxins of a ${ld.sp.name} you ate.`; r.killer = ld.sp; }
+    else if (ld.cause === 'fire') { cause = 'fire'; detail = 'Caught by a wildfire as the forests burned.'; }
     else if (ld.cause === 'heat') { cause = 'heat'; detail = 'Boiled in the scalding water of a thermal vent.'; }
     else if (ld.cause === 'suffocated') { cause = 'suffocated'; detail = 'Suffocated on dry land, just out of reach of the sea.'; }
     r.cause = cause; r.causeDetail = detail;

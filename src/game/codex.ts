@@ -44,6 +44,25 @@ export const CLADES: Record<string, Clade> = {
   ammonoidea: { key: 'ammonoidea', name: 'Ammonoidea', path: ['Animalia', 'Mollusca', 'Ammonoidea'], blurb: 'Coiled, chambered cephalopods in endless variety: the clocks by which the rocks are dated.' },
   polypodiopsida: { key: 'polypodiopsida', name: 'Polypodiopsida', path: ['Plantae', 'Polypodiopsida'], blurb: 'Ferns grown into trees, unrolling new fronds from a crown of crosiers.' },
   cycadophyta: { key: 'cycadophyta', name: 'Cycadophyta', path: ['Plantae', 'Cycadophyta'], blurb: 'Seed plants with crowns of stiff fronds, the gardens of the reptile age.' },
+  remains: { key: 'remains', name: 'Dinosauria (remains)', path: ['Chordata', 'Dinosauria', 'Remains'], blurb: 'The last of the non-avian dinosaurs, dead where the winter found them. Carrion for a generation of survivors.' },
+  insecta: { key: 'insecta', name: 'Insecta', path: ['Animalia', 'Arthropoda', 'Insecta'], blurb: 'Six legs, a hard shell and an appetite for anything dead: insects barely noticed the extinction.' },
+  eutheria: { key: 'eutheria', name: 'Eutheria', path: ['Chordata', 'Mammalia', 'Eutheria'], blurb: 'Small, furred, night-active mammals that carry their young inside: the stem of almost every mammal alive today.' },
+  neornithes: { key: 'neornithes', name: 'Neornithes', path: ['Chordata', 'Dinosauria', 'Neornithes'], blurb: 'Modern birds: toothless, beaked and small at first. The only dinosaurs that survived.' },
+  squamata: { key: 'squamata', name: 'Squamata', path: ['Chordata', 'Sauropsida', 'Squamata'], blurb: 'Lizards and snakes: scaly, cold-blooded and economical, they lost many lines but kept the clade.' },
+  choristodera: { key: 'choristodera', name: 'Choristodera', path: ['Chordata', 'Sauropsida', 'Choristodera'], blurb: 'Long-snouted freshwater reptiles that lived through the extinction in the rivers.' },
+  testudines: { key: 'testudines', name: 'Testudines', path: ['Chordata', 'Sauropsida', 'Testudines'], blurb: 'Turtles: a body built inside its own ribs. Slow, cold-blooded survivors of every catastrophe since the Triassic.' },
+  nautiloidea: { key: 'nautiloidea', name: 'Nautiloidea', path: ['Animalia', 'Mollusca', 'Nautiloidea'], blurb: 'Chambered cephalopods that lay few, large eggs in deep water — a strategy that saw them through the end of the ammonites.' },
+  rodentia: { key: 'rodentia', name: 'Rodentia', path: ['Chordata', 'Mammalia', 'Rodentia'], blurb: 'Gnawers with ever-growing incisors: the most numerous mammals that will ever live.' },
+  artiodactyla: { key: 'artiodactyla', name: 'Artiodactyla', path: ['Chordata', 'Mammalia', 'Artiodactyla'], blurb: 'Even-toed hoofed mammals: deer, pigs, cattle — and, by a long road, the whales.' },
+  perissodactyla: { key: 'perissodactyla', name: 'Perissodactyla', path: ['Chordata', 'Mammalia', 'Perissodactyla'], blurb: 'Odd-toed hoofed mammals: horses, rhinoceroses and the giant horned brontotheres.' },
+  pantodonta: { key: 'pantodonta', name: 'Pantodonta', path: ['Chordata', 'Mammalia', 'Pantodonta'], blurb: 'The first big plant-eating mammals: heavy, tusked and slow-witted, gone before the grasslands came.' },
+  creodonta: { key: 'creodonta', name: 'Hyaenodonta', path: ['Chordata', 'Mammalia', 'Hyaenodonta'], blurb: 'Meat-eating mammals that ruled before the true carnivores, with shearing teeth further back in the jaw.' },
+  mesonychia: { key: 'mesonychia', name: 'Mesonychia', path: ['Chordata', 'Mammalia', 'Mesonychia'], blurb: 'Wolf-like hunters on hooves: an early, failed experiment in mammalian predation.' },
+  cetacea: { key: 'cetacea', name: 'Cetacea', path: ['Chordata', 'Mammalia', 'Cetacea'], blurb: 'Hoofed mammals that walked back into the sea, step by step, and became whales.' },
+  sirenia: { key: 'sirenia', name: 'Sirenia', path: ['Chordata', 'Mammalia', 'Sirenia'], blurb: 'Sea cows: slow, gentle grazers of the seagrass meadows, cousins of the elephants.' },
+  chiroptera: { key: 'chiroptera', name: 'Chiroptera', path: ['Chordata', 'Mammalia', 'Chiroptera'], blurb: 'Bats: hands turned into wings. A quarter of all mammal species will be bats.' },
+  magnoliopsida: { key: 'magnoliopsida', name: 'Magnoliopsida', path: ['Plantae', 'Angiospermae'], blurb: 'Flowering plants: fruit, nectar and broad leaves. After the impact they inherit the forests.' },
+  poaceae: { key: 'poaceae', name: 'Poaceae', path: ['Plantae', 'Angiospermae', 'Poaceae'], blurb: 'Grasses: plants that grow from the base and shrug off grazing. They will remake the continents.' },
   plantae: { key: 'plantae', name: 'Progymnospermae', path: ['Plantae', 'Progymnospermae'], blurb: 'The first true trees, raising wood toward an open sky.' },
 };
 
@@ -78,6 +97,10 @@ const SPECIES_CLADE: Record<string, string> = {
   crested: 'ornithischia', plated: 'ornithischia',
   longneck: 'sauropoda', dawnbird: 'avialae',
   paddler: 'sauropterygia', ichthy: 'ichthyosauria', ammonite: 'ammonoidea',
+  carcass: 'remains', fernspike: 'polypodiopsida', beetle: 'insecta', shrew: 'eutheria', groundbird: 'neornithes', monitor: 'squamata', champso: 'choristodera',
+  softshell: 'testudines', survshark: 'chondrichthyes', nautilus: 'nautiloidea', teleost: 'actinopterygii', lastammonite: 'ammonoidea',
+  laurel: 'magnoliopsida', tussock: 'poaceae', rodent: 'rodentia', mousedeer: 'artiodactyla', bronto: 'perissodactyla', pantodont: 'pantodonta',
+  hyaenodon: 'creodonta', terrorbird: 'neornithes', mesonyx: 'mesonychia', walkwhale: 'cetacea', seacow: 'sirenia', basilo: 'cetacea', bat: 'chiroptera',
 };
 
 export function cladeOf(sp: SpeciesDef): Clade {
@@ -101,7 +124,8 @@ export function characteristics(sp: SpeciesDef): string[] {
   add(l.body === 'worm', 'Segmented body with jaws');
   add(l.body === 'frond', 'Feathered frond');
   add(l.body === 'nautilus', 'Chambered shell');
-  add(l.body === 'plant', l.plant === 'cycad' ? 'Crown of stiff fronds around a cone' : 'Rosette of fronds');
+  add(l.body === 'plant', l.plant === 'cycad' ? 'Crown of stiff fronds around a cone' : l.plant === 'broadleaf' ? 'Broad leaves and fruit' : l.plant === 'grass' ? 'Blades growing from the base' : 'Rosette of fronds');
+  add(l.body === 'carcass', 'Bones, hide and meat for the taking');
   add(l.nucleoid, 'Free DNA, no nucleus');
   add(l.nucleus, 'True nucleus');
   add(l.flagella, (l.flagella || 0) > 1 ? 'Paired flagella' : 'Whip-like flagellum');
@@ -145,6 +169,16 @@ export function characteristics(sp: SpeciesDef): string[] {
   add(l.crest, 'Hollow crest');
   add(l.sickle, 'Killing claw');
   add(l.paddles, 'Flippers');
+  add(l.mammal, 'Mammal: fur, warm blood, milk');
+  add(l.fur && !l.mammal, 'Fur');
+  add(l.beak, 'Toothless beak');
+  add(l.shell, 'Shell');
+  add(l.hooves, 'Hooves');
+  add(l.primate, 'Grasping hands');
+  add(l.whiskers, 'Whiskers');
+  add(l.flukes, 'Tail flukes');
+  add(l.pattern === 'stripes', 'Striped coat');
+  add(l.pattern === 'spots', 'Dappled coat');
   for (const d of sp.defenses) add(true, d === 'spiny' ? 'Spiny defence' : d === 'shelled' ? 'Hard shell' : 'Toxic to eat');
   return [...new Set(out)];
 }
@@ -163,6 +197,7 @@ export function behaviour(sp: SpeciesDef): string[] {
   if (sp.schooling > 0.5) out.push('Gathers in shoals with its own kind.');
   if (sp.fear > 0.75) out.push('Skittish: flees anything larger than itself.');
   if (!sp.sessile && (sp.look.body === 'cell' || sp.look.body === 'rod') && sp.category !== 'predator' && sp.category !== 'rare') out.push('Reproduces by binary fission.');
+  if (sp.carrion) out.push('Carrion: too big to swallow, but anything that touches it can feed.');
   if (sp.ventBound) out.push('Lives only in the scalding water around hydrothermal vents.');
   if (sp.habitat === 'land') out.push('A creature of dry land.');
   if (sp.habitat === 'both') out.push('Moves freely between water and land.');

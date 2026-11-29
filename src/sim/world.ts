@@ -32,7 +32,7 @@ const MAX_NUTRIENTS = 420;
 /** Can predator `a` swallow `b`? (NPC rules) */
 export function npcCanEat(a: Organism, b: Organism): boolean {
   if (a.sp.diet !== 'prey' && a.sp.diet !== 'both') return false;
-  if (b.sp.id === a.sp.id) return false;
+  if (b.sp.id === a.sp.id || b.sp.carrion) return false;
   const ratio = a.sp.category === 'predator' ? 0.85 : 0.6;
   if (b.r > a.r * ratio) return false;
   if (b.sp.defenses.includes('spiny') && b.r > a.r * 0.4) return false;
@@ -215,7 +215,8 @@ export class World {
 
   private nutrientTarget() {
     const z = ZONES[this.env.zoneAt(this.cx, this.cy)];
-    return Math.round(150 * z.nutrients);
+    // the impact winter: with the plants dying back there is less of everything to eat
+    return Math.round(150 * z.nutrients * (1 - 0.3 * this.env.winter));
   }
 
   countAlive() { let c = 0; for (const o of this.organisms) if (o.alive) c++; return c; }
@@ -285,10 +286,20 @@ export class World {
     // vent plumes emit rich nutrients
     for (const v of this.env.vents) {
       if (dist2(v.x, v.y, this.cx, this.cy) > (this.activeRadius + 300) ** 2) continue;
+      if (this.env.land && this.env.isLand(v.x, v.y)) continue;
       if (Math.random() < dt * 1.6) {
         const n = this.spawnNutrient(v.x + rand(-v.r, v.r) * 0.4, v.y + rand(-v.r, v.r) * 0.4, Math.random() < 0.2 ? 'rich' : 'mote');
         if (n) { n.vx = rand(-12, 12) * this.env.scale; n.vy = rand(-40, -20) * this.env.scale; }
       }
+    }
+
+    // carcasses rot: scraps fall away from them for scavengers (and the player) to find
+    for (const o of this.organisms) {
+      if (!o.alive || !o.sp.carrion || o.dyingT >= 0 || Math.random() > dt * 0.5) continue;
+      if (dist2(o.x, o.y, this.cx, this.cy) > this.activeRadius ** 2) continue;
+      const a = rand(0, TAU), d = o.r * rand(0.6, 1.1);
+      const n = this.spawnNutrient(o.x + Math.cos(a) * d, o.y + Math.sin(a) * d, 'scrap', 1);
+      if (n) { n.vx = Math.cos(a) * 30; n.vy = Math.sin(a) * 30; }
     }
 
     // spatial grids

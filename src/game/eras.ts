@@ -28,7 +28,10 @@ export const ERAS: EraDef[] = [
   { index: 5, numeral: 'V', name: 'Vertebrate Life', subtitle: 'Backbones, fins and complex predators', playable: true, minR: 230, maxR: 400, growthNeeded: 11000, mutationsToLeap: 17, drain: 3.4, nutrientR: 40, nutrientEnergy: 9, dnaMoteChance: 0.025, populationTarget: 40, worldScale: 8 },
   { index: 6, numeral: 'VI', name: 'Land Transition', subtitle: 'A new world above the water', playable: true, minR: 420, maxR: 700, growthNeeded: 18000, mutationsToLeap: 21, drain: 4.2, nutrientR: 70, nutrientEnergy: 12, dnaMoteChance: 0.02, populationTarget: 38, worldScale: 14 },
   { index: 7, numeral: 'VII', name: 'Age of Reptiles', subtitle: 'Scales, eggs and the first giants of the land', playable: true, minR: 740, maxR: 1250, growthNeeded: 28000, mutationsToLeap: 25, drain: 5, nutrientR: 120, nutrientEnergy: 15, dnaMoteChance: 0.018, populationTarget: 36, worldScale: 24 },
-  { index: 8, numeral: 'VIII', name: 'Age of Dinosaurs', subtitle: 'Feathers, thunder and the largest animals ever to walk', playable: true, minR: 1320, maxR: 2200, growthNeeded: 50000, mutationsToLeap: 99, drain: 5.8, nutrientR: 200, nutrientEnergy: 18, dnaMoteChance: 0.016, populationTarget: 34, worldScale: 40 },
+  { index: 8, numeral: 'VIII', name: 'Age of Dinosaurs', subtitle: 'Feathers, thunder and the largest animals ever to walk', playable: true, minR: 1320, maxR: 2200, growthNeeded: 50000, mutationsToLeap: 28, drain: 5.8, nutrientR: 200, nutrientEnergy: 18, dnaMoteChance: 0.016, populationTarget: 34, worldScale: 40 },
+  // IX: the survivors are small. The continent stays the same size; the bodies on it shrink.
+  { index: 9, numeral: 'IX', name: 'The Great Extinction', subtitle: 'Fire, ash and a long winter: only the small and the adaptable endure', playable: true, minR: 560, maxR: 980, growthNeeded: 30000, mutationsToLeap: 32, drain: 4.6, nutrientR: 80, nutrientEnergy: 15, dnaMoteChance: 0.02, populationTarget: 30, worldScale: 40 },
+  { index: 10, numeral: 'X', name: 'Age of Mammals', subtitle: 'Fur, warm blood and a world grown green again', playable: true, minR: 1000, maxR: 1900, growthNeeded: 46000, mutationsToLeap: 99, drain: 5.4, nutrientR: 160, nutrientEnergy: 18, dnaMoteChance: 0.017, populationTarget: 36, worldScale: 40 },
 ];
 
 export const MAX_PLAYABLE_ERA = ERAS.filter((e) => e.playable).length;
@@ -41,6 +44,18 @@ export const ARCHETYPE_PALETTE: Record<Archetype, Palette> = {
   defender: { membrane: '#ffd59a', inner: '#7a4a1a', glow: '#ffb35a' },
   opportunist: { membrane: '#8fe6ff', inner: '#1a4f8a', glow: '#4fb8ff' },
   phototroph: { membrane: '#c8ff9a', inner: '#2f7a2a', glow: '#8dff6a' },
+};
+
+/**
+ * Out of the water a body is hide, not a lit membrane: from Era VI the lineage takes on earth colours,
+ * still steered by its strategy (rust for hunters, stone for the armoured, tawny for foragers, moss for sun-eaters).
+ */
+export const LAND_BASE: Palette = { membrane: '#cdb98e', inner: '#5a4a34', glow: '#e9c47e' };
+export const LAND_PALETTE: Record<Archetype, Palette> = {
+  predator: { membrane: '#c98a5c', inner: '#4a2a1c', glow: '#ff8a4a' },
+  defender: { membrane: '#b6a07a', inner: '#463c2c', glow: '#e3b66a' },
+  opportunist: { membrane: '#dab07a', inner: '#5c3e22', glow: '#ffd08a' },
+  phototroph: { membrane: '#a9b878', inner: '#34421f', glow: '#c8e07a' },
 };
 
 export const ARCHETYPE_INFO: Record<Archetype, { name: string; blurb: string }> = {
@@ -96,7 +111,33 @@ export const FORMS: FormDef[] = [
   { id: 'e8-defender', era: 8, archetype: 'defender', name: 'Club-Tailed Fortress', desc: 'Bone grown into the skin from snout to tail, and a tail that ends in a hammer.', shape: (l) => { fish(l, 0.4); tetrapod(l); amniote(l); l.erect = true; l.osteoderms = true; l.tailClub = true; l.headArmor = true; l.legLen = 0.5; l.head = 0.56; } },
   { id: 'e8-opportunist', era: 8, archetype: 'opportunist', name: 'Feathered Runner', desc: 'Light bones, long legs and a coat of down. Quick enough to steal from a tyrant and be gone.', shape: (l) => { fish(l, 0.75); tetrapod(l); amniote(l); l.biped = true; l.feathers = Math.max(l.feathers || 0, 1); l.legLen = 1.1; l.jaw = Math.max(l.jaw || 0, 1); l.head = 0.5; l.neck = 0.3; } },
   { id: 'e8-phototroph', era: 8, archetype: 'phototroph', name: 'Plate-Backed Basker', desc: 'Two rows of great bony plates along the spine, flushed with blood: they drink the morning sun and warn off the afternoon.', shape: (l) => { fish(l, 0.55); tetrapod(l); amniote(l); l.erect = true; l.backPlates = Math.max(l.backPlates || 0, 1); l.tailSpikes = true; l.mottled = true; l.legLen = 0.6; l.head = 0.36; l.neck = 0.28; } },
+
+  { id: 'e9-predator', era: 9, archetype: 'predator', name: 'Marsh Crocodyliform', desc: 'Low, armoured and cold-blooded. It can go a year between meals, and lies in the warm shallows while the world above it burns.', shape: (l) => { fish(l, 1); tetrapod(l); amniote(l); l.jaw = 2; l.snout = 1; l.osteoderms = true; l.legLen = 0.42; l.head = 0.4; l.neck = 0.12; l.tail = 1.35; l.girth = 0.85; } },
+  { id: 'e9-defender', era: 9, archetype: 'defender', name: 'Burrowing Turtle', desc: 'A shell for a house and a beak for anything. It digs into the mud, pulls in its head and waits out the dark.', shape: (l) => { fish(l, 0.3); tetrapod(l); amniote(l); l.shell = true; l.beak = true; l.legLen = 0.42; l.head = 0.42; l.neck = 0.26; l.tail = 0.3; l.girth = 1.15; } },
+  { id: 'e9-opportunist', era: 9, archetype: 'opportunist', name: 'Burrowing Mammal', desc: 'Furred, whiskered, awake at night and willing to eat anything. Small enough to vanish into a hole — and the next sixty million years belong to it.', shape: (l) => { fish(l, 0.6); tetrapod(l); amniote(l); mammal(l); l.snout = 0.7; l.legLen = 0.48; l.tail = 0.95; l.girth = 1.05; } },
+  { id: 'e9-phototroph', era: 9, archetype: 'phototroph', name: 'Seedcracker Bird', desc: 'The last dinosaurs: toothless, beaked and small. Seeds survived the fire in the soil, and so did the birds that could crack them.', shape: (l) => { fish(l, 0.6); tetrapod(l); amniote(l); bird(l); l.legLen = 0.8; } },
+
+  { id: 'e10-predator', era: 10, archetype: 'predator', name: 'Bone-Crusher Creodont', desc: 'A long skull, shearing cheek teeth and a family behind it. The first mammals to take the place of the great hunters.', shape: (l) => { fish(l, 0.8); tetrapod(l); amniote(l); mammal(l); l.jaw = 2; l.serrated = true; l.snout = 0.8; l.head = 0.56; l.legLen = 0.78; l.tail = 1; l.pattern = 'saddle'; } },
+  { id: 'e10-defender', era: 10, archetype: 'defender', name: 'Thunder Beast', desc: 'As heavy as a rhinoceros, with a forked ram of bone on its nose. A herd of them moves through the forest like weather.', shape: (l) => { fish(l, 0.55); tetrapod(l); amniote(l); mammal(l); l.horns = 2; l.hooves = true; l.girth = 1.65; l.legLen = 0.55; l.head = 0.62; l.snout = 0.6; l.tail = 0.4; l.pinna = 0.3; l.fur = 1; } },
+  { id: 'e10-opportunist', era: 10, archetype: 'opportunist', name: 'Dawn Primate', desc: 'Grasping hands, eyes that face forward and a tail as long as its body. Life in the branches has made it curious — and clever.', shape: (l) => { fish(l, 0.6); tetrapod(l); amniote(l); mammal(l); l.primate = true; l.eyes = 2; l.eyeSize = 1.35; l.snout = 0.25; l.legLen = 0.72; l.tail = 1.5; l.pinna = 0.35; l.head = 0.55; } },
+  { id: 'e10-phototroph', era: 10, archetype: 'phototroph', name: 'Dawn Horse', desc: 'Fox-sized, four-toed and quick. It browses the new forest floor and outruns what it cannot outwit.', shape: (l) => { fish(l, 0.7); tetrapod(l); amniote(l); mammal(l); l.hooves = true; l.legLen = 0.9; l.neck = 0.42; l.head = 0.46; l.snout = 0.95; l.tail = 0.55; l.pattern = 'spots'; } },
 ];
+
+/** Era IX–X: the mammal body. Hair instead of scales, ears, whiskers, legs carried under the body. */
+function mammal(l: Look) {
+  l.mammal = true;
+  l.fur = Math.max(l.fur || 0, 1);
+  l.scales = false; l.mottled = false; l.airSac = false;
+  l.erect = true; l.biped = false;
+  l.pinna = 0.5; l.whiskers = true;
+  l.neck = 0.22; l.head = 0.5;
+}
+
+/** Era IX: a small ground bird. Beak, a fan of tail feathers, folded wings. */
+function bird(l: Look) {
+  l.biped = true; l.feathers = 1; l.beak = true; l.wings = true; l.scales = false; l.airSac = false;
+  l.neck = 0.32; l.head = 0.46; l.tail = 0.25; l.snout = 0.4;
+}
 
 /** Era VII: the amniote body — dry scaly skin, lungs, a land animal through and through. */
 function amniote(l: Look) {

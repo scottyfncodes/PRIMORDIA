@@ -4,7 +4,7 @@ import { ABILITY_INFO, TRAITS, TRAIT_BY_ID, type AbilityId, type Archetype, type
 import { ARCHETYPE_INFO, ERAS, FORMS, FORM_BY_ID, FORM_GIFTS, MAX_PLAYABLE_ERA, formFor, type FormDef } from '../game/eras';
 import { buildPlayerLook, type Player } from '../game/player';
 import { SPECIES, SPECIES_BY_ID, type SpeciesDef } from '../sim/species';
-import { ZONES, type ZoneId } from '../sim/environment';
+import { zoneInfo, ZONES, type ZoneId } from '../sim/environment';
 import { PreviewCanvas, previewScale, staticPreview } from './preview';
 import { behaviour, characteristics, cladeOf, habitat, relations, specimenNo } from '../game/codex';
 import type { Audio } from '../engine/audio';
@@ -27,7 +27,8 @@ const CATEGORY_LABEL: Record<string, string> = { harmless: 'Harmless', prey: 'Pr
 const ARCH_ORDER: Archetype[] = ['predator', 'defender', 'opportunist', 'phototroph'];
 const ARCH_SHORT: Record<Archetype, string> = { predator: 'Predator', defender: 'Defender', opportunist: 'Forager', phototroph: 'Phototroph' };
 /** micrometres per world unit at each era (bodies are measured in world units) */
-const UM_PER_UNIT = [0.25, 0.6, 3, 40, 400, 1500, 2500, 4500];
+// Era IX survivors are rat- to badger-sized; Era X mammals grow back to the size of tapirs and rhinoceroses
+const UM_PER_UNIT = [0.25, 0.6, 3, 40, 400, 1500, 2500, 4500, 300, 900];
 
 function fmtLength(um: number) {
   if (um < 1000) return `${um} µm`;
@@ -201,7 +202,7 @@ export class UI {
       this.formName.textContent = p.form.name;
       this.eraChip.textContent = `Era ${p.era.numeral} · ${p.era.name}`;
     }
-    const zn = ZONES[g.currentZone].name;
+    const zn = zoneInfo(g.currentZone, p.eraIndex).name;
     if (zn !== L.zone) { L.zone = zn; this.zoneLabel.textContent = zn; this.zoneLabel.classList.remove('flash'); void this.zoneLabel.offsetWidth; this.zoneLabel.classList.add('flash'); }
 
     // abilities
@@ -236,10 +237,11 @@ export class UI {
       const b = h('button', `act ability a-${id}`, `<span class="ic">${icon(id) || info.icon}</span><span class="lb">${info.name}</span>`) as HTMLButtonElement;
       // arrange in two arcs around the Burst button (centre 42px from the corner)
       // (inner arc holds three; the outer arc spreads however many are left, up to five)
-      const ring = i < 3 ? 0 : 1;
-      const R = ring === 0 ? 96 : 160;
-      const outer = Math.max(1, ids.length - 3);
-      const deg = ring === 0 ? [8, 50, 92][i] : outer <= 3 ? [16, 42, 68][i - 3] : 4 + (i - 3) * (88 / (outer - 1));
+      // (inner arc three, middle arc up to five, a third arc for anything beyond eight)
+      const ring = i < 3 ? 0 : i < 8 ? 1 : 2;
+      const R = [96, 160, 222][ring];
+      const outer = Math.max(1, Math.min(5, ids.length - 3));
+      const deg = ring === 0 ? [8, 50, 92][i] : ring === 2 ? 40 + (i - 8) * 22 : outer <= 3 ? [16, 42, 68][i - 3] : 4 + (i - 3) * (88 / (outer - 1));
       const a = (deg * Math.PI) / 180;
       b.style.right = `${42 + Math.cos(a) * R - 29}px`;
       b.style.bottom = `${42 + Math.sin(a) * R - 29}px`;
@@ -391,7 +393,7 @@ export class UI {
           <div class="seg" id="st-ctrl"><button data-v="joystick" class="${s.controls === 'joystick' ? 'on' : ''}">Joystick</button><button data-v="drag" class="${s.controls === 'drag' ? 'on' : ''}">Follow</button></div></div>
         <div class="setting"><div><b>Vibration</b><small>A short buzz when you are bitten, leap or die (on supported phones)</small></div><button class="toggle ${s.haptics ? 'on' : ''}" id="st-haptics" aria-label="Vibration"><i></i></button></div>
         <div class="setting"><div><b>Gentle Tides</b><small>An easier sea: 40% less damage and 20% slower hunger. Discoveries count the same.</small></div><button class="toggle ${s.assist ? 'on' : ''}" id="st-assist" aria-label="Gentle Tides"><i></i></button></div>
-        <div class="setting"><div><b>Keyboard</b><small>WASD / arrows to swim · Space to burst · Q E R F T G C X abilities · V evolve · Esc pause</small></div></div>
+        <div class="setting"><div><b>Keyboard</b><small>WASD / arrows to swim · Space to burst · Q E R F T G C X Z abilities · V evolve · Esc pause</small></div></div>
         <div class="setting danger"><div><b>Erase discoveries</b><small>Clears the Codex and records</small></div><button class="btn small ghost" id="st-reset">Erase</button></div>
         <button class="btn primary" id="st-back">Done</button>
       </div>`;
@@ -495,8 +497,8 @@ export class UI {
       card.innerHTML = `
         <div class="o-art"></div>
         <div class="o-body">
-          <div class="o-top"><span class="o-cat">${o.trait.category}</span>${o.level > 1 ? `<span class="o-lv">Level ${o.level}</span>` : ''}${!discovered ? '<span class="o-new">New</span>' : ''}</div>
-          <div class="o-name">${o.trait.icon} ${lv.name}</div>
+          <div class="o-top"><span class="o-cat">${icon('cat' + o.trait.category, 'ico cat-ic')}${o.trait.category}</span>${o.level > 1 ? `<span class="o-lv">Level ${o.level}</span>` : ''}${!discovered ? '<span class="o-new">New</span>' : ''}</div>
+          <div class="o-name">${lv.name}</div>
           <div class="o-bio">${o.trait.bio}</div>
           <ul class="o-pros">${lv.pros.map((x) => `<li>${x}</li>`).join('')}</ul>
           <ul class="o-cons">${lv.cons.map((x) => `<li>${x}</li>`).join('')}</ul>
@@ -519,18 +521,19 @@ export class UI {
     this.previews = [];
     const g = this.game, p = g.player;
     const next = ERAS[p.eraIndex];
+    const impact = next.index === 9;
     const options = g.leapOptions.length ? g.leapOptions : [g.pendingLeapForm!];
     let pick = 0;
     const el = h('div', 'leap-screen');
     el.innerHTML = `
       <div class="leap-inner">
-        <div class="ev-k">Evolutionary leap · Era ${next.numeral}</div>
+        <div class="ev-k">${impact ? 'The end of an age' : `Evolutionary leap · Era ${next.numeral}`}</div>
         <h2>${next.name}</h2>
-        <p class="leap-sub">${next.subtitle}. Your lineage can branch two ways.</p>
+        <p class="leap-sub">${impact ? 'A mountain of rock is falling out of the sky. Nothing as large as you will survive what comes next. Choose the survivors your lineage continues through.' : `${next.subtitle}. Your lineage can branch two ways.`}</p>
         <div class="leap-now"><div class="leap-from"></div><span>Your ${p.form.name} today</span></div>
         <div class="branches"></div>
-        <button class="btn primary big" id="lp-go">Transform</button>
-        <p class="leap-note">${next.worldScale > p.era.worldScale ? 'The sea opens up around your larger body.' : 'New life will fill the sea around you.'} New mutations become possible.</p>
+        <button class="btn primary big" id="lp-go">${impact ? 'Endure' : 'Transform'}</button>
+        <p class="leap-note">${impact ? 'Fire, ash and a long winter follow the impact. Small, insulated, burrowing and adaptable bodies will be rewarded.' : next.worldScale > p.era.worldScale ? 'The sea opens up around your larger body.' : next.index === 10 ? 'The ash is clearing. Forests, rivers and new kinds of life return.' : 'New life will fill the sea around you.'} New mutations become possible.</p>
       </div>`;
     const from = new PreviewCanvas(p.look, 'leap-canvas small', 0.26);
     el.querySelector('.leap-from')!.appendChild(from.canvas);
@@ -544,7 +547,7 @@ export class UI {
       card.innerHTML = `
         <div class="br-art"></div>
         <div class="br-body">
-          <div class="br-tag">${i === 0 ? 'Where your mutations lead' : 'An unexpected branch'}</div>
+          <div class="br-tag">${impact ? (i === 0 ? 'The survivors your mutations favour' : 'Another way through') : i === 0 ? 'Where your mutations lead' : 'An unexpected branch'}</div>
           <div class="br-name">${form.name}</div>
           <div class="br-arch">${ARCHETYPE_INFO[arch].name}</div>
           <p class="br-desc">${form.desc}</p>
@@ -627,6 +630,7 @@ export class UI {
       case 'heat': return 'Tip: vent cores are scalding. A Protective Membrane or Contractile Vacuole lets you feast on vent nutrients safely.';
       case 'spines': return 'Tip: spiny cells hurt to touch unless you have a Protective Membrane — or Pseudopods to engulf them whole.';
       case 'toxin': return 'Tip: toxic prey hurts to eat. Pellicle Plates make you immune.';
+      case 'fire': return 'Tip: wildfires drift with the wind and burn out. Their glow and smoke give you warning — keep clear, or evolve Digging Claws and Burrow until the front has passed.';
       case 'suffocated': return 'Tip: dry land is safe from sea hunters, but you can only hold your breath so long. Lungs and Keratin Skin let you stay ashore.';
       default: return '';
     }
@@ -846,7 +850,7 @@ export class UI {
       const lv = d.mutations[tr.id] || 0;
       const row = h('div', `row-item ${lv ? '' : 'unknown'}`);
       row.innerHTML = lv
-        ? `<div class="ri-ic">${tr.icon}</div><div><div class="c-name">${tr.name} <span class="muted">· ${tr.category} · Era ${ERAS[tr.era - 1].numeral}</span></div><div class="c-desc">${tr.bio}</div><div class="levels">${tr.levels.map((l, i) => `<span class="chip ${i < lv ? '' : 'dim'}">${l.name}</span>`).join('')}</div></div>`
+        ? `<div class="ri-ic">${icon('cat' + tr.category) || tr.icon}</div><div><div class="c-name">${tr.name} <span class="muted">· ${tr.category} · Era ${ERAS[tr.era - 1].numeral}</span></div><div class="c-desc">${tr.bio}</div><div class="levels">${tr.levels.map((l, i) => `<span class="chip ${i < lv ? '' : 'dim'}">${l.name}</span>`).join('')}</div></div>`
         : `<div class="ri-ic">?</div><div><div class="c-name">Undiscovered mutation</div><div class="c-desc">${tr.category} · becomes possible in Era ${ERAS[tr.era - 1].numeral}${tr.requires ? ` · requires ${tr.requires.map((r) => TRAIT_BY_ID[r].name).join(', ')}` : ''}</div></div>`;
       grid.appendChild(row);
     }

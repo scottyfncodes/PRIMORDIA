@@ -86,6 +86,7 @@ export class Terrain {
   /** 0..1: how much of the view is over land (drives light, haze and vignette) */
   landK = 0;
   private sprites = new Map<string, Sprite[]>();
+  private spriteEra = 0;
   private patchCache = new Map<string, HTMLCanvasElement>();
   private grain: HTMLCanvasElement | null = null;
   private xs: number[] = [];
@@ -122,6 +123,9 @@ export class Terrain {
 
   /** Ground, shoreline and low plants. Drawn in world space, beneath every animal. */
   drawGround(ctx: CanvasRenderingContext2D, env: Environment, era: number, minX: number, minY: number, maxX: number, maxY: number) {
+    // a life only moves forward through the eras: the last biome's baked plants will not be drawn again, so let them go
+    // (canvas memory is tight on iPhone Safari; a new run re-bakes what it needs)
+    if (era !== this.spriteEra) { this.sprites.clear(); this.spriteEra = era; }
     const t = env.time, k = env.scale;
     const B = this.biome(era);
     const pad = (maxX - minX) * 0.1;

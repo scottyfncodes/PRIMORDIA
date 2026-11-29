@@ -1,16 +1,25 @@
 import { hexToRgb } from '../engine/math';
 
 /** Pre-rendered soft glow sprites, cached per colour. Cheap additive bloom without shadowBlur. */
-const glowCache = new Map<string, HTMLCanvasElement>();
+const glowCache = new Map<number, HTMLCanvasElement>();
 
+/**
+ * Colours are quantised for the cache (an evolution morph interpolates the body colour every frame, and each exact
+ * colour used to bake and keep its own 64 KB canvas), and the cache is bounded: canvas memory is tight on iPhone Safari.
+ */
+const GLOW_CACHE_MAX = 160;
 export function glowSprite(color: string): HTMLCanvasElement {
-  let c = glowCache.get(color);
+  const [r0, g0, b0] = hexToRgb(color);
+  const q = (v: number) => Math.min(255, Math.round(v / 6) * 6);
+  const r = q(r0), gg = q(g0), b = q(b0);
+  const key = (r << 16) | (gg << 8) | b;
+  let c = glowCache.get(key);
   if (c) return c;
+  if (glowCache.size >= GLOW_CACHE_MAX) glowCache.delete(glowCache.keys().next().value!);
   c = document.createElement('canvas');
   const S = 128;
   c.width = c.height = S;
   const g = c.getContext('2d')!;
-  const [r, gg, b] = hexToRgb(color);
   const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
   grad.addColorStop(0, `rgba(${r},${gg},${b},1)`);
   grad.addColorStop(0.25, `rgba(${r},${gg},${b},0.45)`);
@@ -18,7 +27,7 @@ export function glowSprite(color: string): HTMLCanvasElement {
   grad.addColorStop(1, `rgba(${r},${gg},${b},0)`);
   g.fillStyle = grad;
   g.fillRect(0, 0, S, S);
-  glowCache.set(color, c);
+  glowCache.set(key, c);
   return c;
 }
 

@@ -5,7 +5,7 @@ import type { Organism } from '../src/sim/entities';
 
 export type Strategy = 'predator' | 'defender' | 'opportunist' | 'phototroph' | 'random';
 
-const PREF: Record<Strategy, string[]> = {
+export const PREF: Record<Strategy, string[]> = {
   predator: ['flagellum', 'pseudopods', 'sensory', 'toxin', 'mitochondria', 'tentacles', 'lure', 'colony', 'claws', 'eyes', 'fins', 'jaws', 'muscle', 'electro', 'tailpower', 'tongue', 'ears', 'serrated', 'stride', 'warmblood', 'sickle', 'roar', 'hollow', 'feathers', 'scavenger', 'nighteyes', 'coldblood', 'burrowing', 'dwarfism', 'carnassials', 'whiskers', 'endothermy', 'social', 'endurance'],
   defender: ['membrane', 'cilia', 'spines', 'vacuole', 'colony', 'mitochondria', 'toxin', 'carapace', 'ink', 'lateral', 'scales', 'camo', 'shoal', 'skin', 'egg', 'lungs', 'horns', 'frill', 'nesting', 'osteoderms', 'club', 'roar', 'burrowing', 'torpor', 'coldblood', 'scavenger', 'dwarfism', 'quills', 'social', 'molars', 'hooves'],
   opportunist: ['cilia', 'pseudopods', 'gullet', 'mitochondria', 'sensory', 'colony', 'fins', 'filter', 'lateral', 'lobes', 'bladder', 'shoal', 'limbs', 'lungs', 'tongue', 'stride', 'scent', 'warmblood', 'hollow', 'feathers', 'gizzard', 'longneck', 'fur', 'omnivore', 'dwarfism', 'burrowing', 'scavenger', 'torpor', 'cognition', 'climbing', 'social', 'whiskers', 'endothermy'],
@@ -19,7 +19,8 @@ export interface BotResult {
 }
 
 /** Simple autopilot used for balance & regression testing. */
-export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEra = 1): BotResult {
+/** `hook` is called after every simulation step (used by the playthrough metrics in tests/playthrough.ts). */
+export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEra = 1, hook?: (g: Game, dt: number) => void): BotResult {
   let s = seed;
   Math.random = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const g = new Game();
@@ -100,6 +101,8 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
     if (Math.random() < 0.01) ab.pulse = true;
     input.abilities = ab;
     g.update(dt, input);
+    hook?.(g, dt);
+    g.events.length = 0; // the game's own loop consumes these every frame (main.ts)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.energy) || !Number.isFinite(p.r)) { nanSeen = true; break; }
   }
   const p = g.player;

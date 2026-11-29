@@ -1,6 +1,6 @@
 import { clamp, mixHex, TAU } from '../engine/math';
 import { baseLook, type Look } from '../render/look';
-import { ARCHETYPE_PALETTE, BASE_PALETTE, ERAS, FORM_GIFTS, formFor, LAND_BASE, LAND_PALETTE, type EraDef, type FormDef } from './eras';
+import { ARCHETYPE_PALETTE, BASE_PALETTE, ERAS, FORM_GIFTS, formFor, LAND_BASE, LAND_PALETTE, WATER_BASE, WATER_PALETTE, type EraDef, type FormDef } from './eras';
 import { archetypeWeights, deriveStats, dominantArchetype, TRAIT_BY_ID, type AbilityId, type Archetype, type Stats, type TraitLevels } from './traits';
 
 export interface Satellite { a: number; alive: boolean; regrow: number; x: number; y: number }
@@ -132,14 +132,15 @@ export function buildPlayerLook(traits: TraitLevels, eraIndex: number, form: For
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   // from Era VI the lineage lives in air: hide and earth colours rather than a lit membrane
   const land = eraIndex >= 6;
-  const base = land ? LAND_BASE : BASE_PALETTE;
+  const fishy = eraIndex === 5;
+  const base = land ? LAND_BASE : fishy ? WATER_BASE : BASE_PALETTE;
   let membrane = base.membrane, inner = base.inner, glow = base.glow;
   if (total > 0) {
-    const strength = clamp(0.25 + total * 0.07 + (eraIndex - 1) * 0.25, 0, land ? 0.75 : 0.85);
+    const strength = clamp(0.25 + total * 0.07 + (eraIndex - 1) * 0.25, 0, land || fishy ? 0.75 : 0.85);
     for (const k of Object.keys(w) as Archetype[]) {
       const t = (w[k] / total) * strength;
       if (t <= 0) continue;
-      const pal = (land ? LAND_PALETTE : ARCHETYPE_PALETTE)[k];
+      const pal = (land ? LAND_PALETTE : fishy ? WATER_PALETTE : ARCHETYPE_PALETTE)[k];
       membrane = mixHex(membrane, pal.membrane, t);
       inner = mixHex(inner, pal.inner, t);
       glow = mixHex(glow, pal.glow, t);

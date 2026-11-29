@@ -35,6 +35,8 @@ npm run dev      # local dev server
 npm test         # unit tests
 npm run test:balance  # autopilot runs of every lineage (BOT_SECONDS=3000 to reach Era VI; BOT_ERA=8 or 9 starts in a late era)
 npm run build    # typecheck + production build to dist/
+# instrumented lives, era by era (DNA sources, energy stress, deaths, dead ends), one JSON line per life:
+PLAYTHROUGH=1 PT_STRATS=defender,phototroph PT_SEEDS=3 PT_SECONDS=14400 PT_ERA=1 PT_OUT=runs.jsonl npx vitest run tests/playthrough.test.ts
 ```
 
 ## Architecture

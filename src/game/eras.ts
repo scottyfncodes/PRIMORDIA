@@ -58,6 +58,15 @@ export const LAND_PALETTE: Record<Archetype, Palette> = {
   phototroph: { membrane: '#a9b878', inner: '#34421f', glow: '#c8e07a' },
 };
 
+/** Era V: a backboned body in open water, coloured like real fish (steel, bronze, silver-green, kelp). */
+export const WATER_BASE: Palette = { membrane: '#a8c4cc', inner: '#2c4a58', glow: '#8ad8e8' };
+export const WATER_PALETTE: Record<Archetype, Palette> = {
+  predator: { membrane: '#9aa8b8', inner: '#26303e', glow: '#9ac0ff' },
+  defender: { membrane: '#c0a878', inner: '#4a3c24', glow: '#e8c070' },
+  opportunist: { membrane: '#b8d0c0', inner: '#2e4a44', glow: '#a8f0d0' },
+  phototroph: { membrane: '#a8c088', inner: '#2e4424', glow: '#c0e888' },
+};
+
 export const ARCHETYPE_INFO: Record<Archetype, { name: string; blurb: string }> = {
   predator: { name: 'Predator', blurb: 'Fast, perceptive and hungry. Lives by the hunt.' },
   defender: { name: 'Defensive Survivor', blurb: 'Armoured and enduring. Lets the world break against it.' },

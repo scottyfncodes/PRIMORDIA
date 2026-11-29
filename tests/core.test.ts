@@ -896,3 +896,51 @@ describe('era X: the age of mammals', () => {
     expect(g.env.river).toBe(true);
   });
 });
+
+describe('stabilisation: dead ends and the herbivore niche', () => {
+  const toEra = (era: number, arch: 'predator' | 'defender' | 'opportunist' | 'phototroph' = 'defender') => {
+    const g = new Game();
+    g.newRun();
+    for (let e = 2; e <= era; e++) { g.state = 'leap'; g.pendingLeapForm = formFor(e, arch); g.confirmLeap(); }
+    return g;
+  };
+  it('an amniote breathes on land without Lungs; an Era VI body without them still cannot', () => {
+    for (const era of [7, 8, 9, 10]) {
+      const g = toEra(era);
+      const p = g.player;
+      p.x = g.env.w / 2; p.y = g.env.coastY(p.x) - p.r * 30;
+      for (let i = 0; i < 60 * 60; i++) { p.energy = p.maxEnergy; p.hp = p.maxHp; g.update(1 / 60, { mx: 0, my: 0, burst: false, abilities: {} }); if (g.state !== 'playing') g.state = 'playing'; }
+      expect(p.onLand).toBe(true);
+      expect(p.breath, `era ${era}`).toBe(1);
+    }
+    expect(deriveStats({}, 6).breathDrain).toBeGreaterThan(0);
+  }, 60000);
+  it('a sea animal shoved onto the shore makes its way back to the water', () => {
+    const g = toEra(8);
+    const p = g.player;
+    g.world.clearLife();
+    const x = g.env.w / 2, coast = g.env.coastY(x);
+    p.x = x; p.y = coast - p.r * 40; g.world.cx = x; g.world.cy = coast;
+    const fish = g.world.spawnOrganism(SPECIES_BY_ID.ichthy, x, coast - SPECIES_BY_ID.ichthy.size[1] * 0.6)!;
+    expect(g.env.isLand(fish.x, fish.y)).toBe(true);
+    for (let i = 0; i < 60 * 6; i++) g.update(1 / 60, { mx: 0, my: 0, burst: false, abilities: {} });
+    expect(!fish.alive || !g.env.isLand(fish.x, fish.y)).toBe(true);
+  });
+  it('the land keeps its plants even when herds fill the population', () => {
+    const g = toEra(8);
+    const p = g.player;
+    p.x = g.env.w / 2; p.y = g.env.coastY(p.x) - p.r * 60;
+    g.world.clearLife();
+    g.world.cx = p.x; g.world.cy = p.y; g.viewR = g.world.viewR = p.r * 26;
+    // a herd fills the whole population
+    for (let i = 0; i < g.world.era.populationTarget; i++) g.world.spawnOrganism(SPECIES_BY_ID.crested, p.x + p.r * 12 * Math.cos(i), p.y + p.r * 12 * Math.sin(i));
+    for (let i = 0; i < 60 * 10; i++) { p.energy = p.maxEnergy; p.hp = p.maxHp; g.update(1 / 60, { mx: 0, my: 0, burst: false, abilities: {} }); if (g.state !== 'playing') g.state = 'playing'; }
+    const plants = g.world.organisms.filter((o) => o.alive && o.sp.look.body === 'plant').length;
+    expect(plants).toBeGreaterThanOrEqual(5);
+  });
+  it('a drifting DNA mote is worth more as mutations grow dearer', () => {
+    const a = toEra(1), b = toEra(8);
+    const ma = a.world.spawnNutrient(0, 0, 'dna')!, mb = b.world.spawnNutrient(0, 0, 'dna')!;
+    expect(mb.dna).toBeGreaterThan(ma.dna * 3);
+  });
+});

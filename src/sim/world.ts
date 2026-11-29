@@ -27,6 +27,13 @@ export type WorldEvent =
   | { type: 'npcDie'; x: number; y: number; r: number; sp: SpeciesDef; byToxin: boolean };
 
 const MAX_ORGANISMS = 140;
+/**
+ * DNA in a drifting mote, by era. Mutations grow from ~28 DNA (Era I) to ~600 (Era X); a mote worth 1 DNA throughout
+ * left foraging no part in evolving after the first eras, and late DNA came almost entirely from eating animals.
+ */
+const DNA_MOTE = [2, 1, 2, 3, 4, 5, 6, 8, 8, 9];
+/** Land vegetation kept around the player whatever the herds are doing (×(1 − winter) in the impact winter). */
+const PLANT_FLOOR = 8;
 const MAX_NUTRIENTS = 420;
 
 /** Can predator `a` swallow `b`? (NPC rules) */
@@ -152,7 +159,7 @@ export class World {
     n.absorbT = -1;
     n.life = 0;
     if (kind === 'dna') {
-      n.r = e.nutrientR * 1.25; n.energy = e.nutrientEnergy * 0.5; n.growth = 0.5; n.dna = e.index === 1 ? 2 : 1;
+      n.r = e.nutrientR * 1.25; n.energy = e.nutrientEnergy * 0.5; n.growth = 0.5; n.dna = DNA_MOTE[e.index - 1] ?? 1;
     } else if (kind === 'rich') {
       n.r = e.nutrientR * 1.5; n.energy = e.nutrientEnergy * 2.4; n.growth = 2.2; n.dna = 0;
     } else if (kind === 'scrap') {
@@ -259,6 +266,19 @@ export class World {
     }
     const target = this.era.populationTarget;
     let tries = 0;
+    // vegetation: herds spawn several at a time and could crowd every plant out of the shared population, leaving a
+    // grazing lineage nothing to graze. The land keeps a floor of plants (fewer while the impact winter lasts)
+    if (this.env.land) {
+      const floor = Math.round(PLANT_FLOOR * (1 - 0.6 * this.env.winter));
+      let plants = 0;
+      for (const o of this.organisms) if (o.alive && o.sp.look.body === 'plant' && dist2(o.x, o.y, this.cx, this.cy) < ar * ar) plants++;
+      for (let k = 0; plants < floor && k < 3; k++) {
+        const p = this.ringPoint(this.viewR * 1.05, ar);
+        if (!this.env.isLand(p.x, p.y) || this.insideRock(p.x, p.y, 0)) continue;
+        const sp = weightedPick(SPECIES, (s) => (s.look.body === 'plant' ? this.speciesWeight(s, 'land', false) : 0));
+        if (sp && this.spawnOrganism(sp, p.x, p.y)) plants++;
+      }
+    }
     while (alive < target && tries++ < 4) {
       const p = this.ringPoint(this.viewR * 1.15, ar);
       this.trySpawnAt(p.x, p.y);
@@ -502,7 +522,12 @@ export class World {
     // habitat: sea life stays in the sea, land life stays ashore
     if (this.env.land && sp.habitat !== 'both') {
       const onLand = this.env.isLand(o.x, o.y);
-      if (onLand !== (sp.habitat === 'land')) {
+      const wantLand = sp.habitat === 'land';
+      if (onLand !== wantLand && this.env.isLand(px, py) !== wantLand) {
+        // stranded (shoved across the shoreline by something bigger): make for the nearest right ground rather than
+        // being pinned where it stands; with none in reach, it is gone once nobody is looking
+        this.strand(o, wantLand);
+      } else if (onLand !== wantLand) {
         o.x = px; o.y = py;
         o.vx *= -0.5; o.vy *= -0.5;
         o.wanderA += Math.PI * (0.6 + Math.random() * 0.8);
@@ -521,6 +546,20 @@ export class World {
 
     this.collideRocks(o);
     this.interact(o, dt);
+  }
+
+  private strand(o: Organism, wantLand: boolean) {
+    for (let k = 1; k <= 3; k++) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU, d = o.r * 2 * k;
+        if (this.env.isLand(o.x + Math.cos(a) * d, o.y + Math.sin(a) * d) === wantLand) {
+          o.x += Math.cos(a) * Math.min(d, o.r * 0.08); o.y += Math.sin(a) * Math.min(d, o.r * 0.08);
+          o.angle = a; o.vx = Math.cos(a) * o.sp.speed * 0.3; o.vy = Math.sin(a) * o.sp.speed * 0.3;
+          return;
+        }
+      }
+    }
+    if (dist2(o.x, o.y, this.cx, this.cy) > this.viewR * this.viewR) o.alive = false;
   }
 
   /** Can this organism follow the player into their current habitat? */

@@ -1,0 +1,184 @@
+{
+ "count": 11,
+ "mean_distinctness": 0.2198,
+ "most_alike": [
+  [
+   "shoal",
+   "teleost",
+   0.881
+  ],
+  [
+   "shark",
+   "teleost",
+   0.8586
+  ],
+  [
+   "shieldfish",
+   "titan",
+   0.8403
+  ],
+  [
+   "ichthy",
+   "survshark",
+   0.8088
+  ],
+  [
+   "lobefish",
+   "shieldfish",
+   0.7878
+  ],
+  [
+   "shark",
+   "shoal",
+   0.7692
+  ],
+  [
+   "lobefish",
+   "titan",
+   0.7444
+  ],
+  [
+   "shoal",
+   "survshark",
+   0.7422
+  ],
+  [
+   "basilo",
+   "shoal",
+   0.7267
+  ],
+  [
+   "ichthy",
+   "shoal",
+   0.6919
+  ]
+ ],
+ "nearest": {
+  "basilo": [
+   "shoal",
+   0.7267
+  ],
+  "ichthy": [
+   "survshark",
+   0.8088
+  ],
+  "lobefish": [
+   "shieldfish",
+   0.7878
+  ],
+  "paddler": [
+   "shieldfish",
+   0.5595
+  ],
+  "ray": [
+   "titan",
+   0.5894
+  ],
+  "shark": [
+   "teleost",
+   0.8586
+  ],
+  "shieldfish": [
+   "titan",
+   0.8403
+  ],
+  "shoal": [
+   "teleost",
+   0.881
+  ],
+  "survshark": [
+   "ichthy",
+   0.8088
+  ],
+  "teleost": [
+   "shoal",
+   0.881
+  ],
+  "titan": [
+   "shieldfish",
+   0.8403
+  ]
+ },
+ "distinctness": {
+  "basilo": 0.2733,
+  "ichthy": 0.1912,
+  "lobefish": 0.2122,
+  "paddler": 0.4405,
+  "ray": 0.4106,
+  "shark": 0.1414,
+  "shieldfish": 0.1597,
+  "shoal": 0.119,
+  "survshark": 0.1912,
+  "teleost": 0.119,
+  "titan": 0.1597
+ },
+ "baseline": {
+  "count": 11,
+  "mean_distinctness": 0.1638,
+  "most_alike": [
+   [
+    "shoal",
+    "teleost",
+    0.9588
+   ],
+   [
+    "lobefish",
+    "titan",
+    0.9063
+   ],
+   [
+    "lobefish",
+    "shieldfish",
+    0.8993
+   ],
+   [
+    "shieldfish",
+    "titan",
+    0.8676
+   ],
+   [
+    "ichthy",
+    "teleost",
+    0.8594
+   ],
+   [
+    "ichthy",
+    "shoal",
+    0.8526
+   ],
+   [
+    "ichthy",
+    "survshark",
+    0.8318
+   ],
+   [
+    "shoal",
+    "titan",
+    0.8296
+   ],
+   [
+    "survshark",
+    "teleost",
+    0.8285
+   ],
+   [
+    "teleost",
+    "titan",
+    0.8275
+   ]
+  ],
+  "change_per_sprite": {
+   "basilo": 0.0433,
+   "ichthy": 0.0506,
+   "lobefish": 0.1185,
+   "paddler": 0.0235,
+   "ray": 0.1651,
+   "shark": -0.0887,
+   "shieldfish": 0.059,
+   "shoal": 0.0778,
+   "survshark": 0.023,
+   "teleost": 0.0778,
+   "titan": 0.066
+  }
+ }
+}

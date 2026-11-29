@@ -141,7 +141,7 @@ export function drawOrganism(ctx: CanvasRenderingContext2D, l: Look, x: number, 
   // bloom halo (world space)
   ctx.globalCompositeOperation = 'lighter';
   // in open air there is no water to scatter light: the halo all but vanishes (plants keep a little, to read as food)
-  const air = l.body === 'carcass' ? 0 : 1 - (o.ground || 0) * (l.body === 'plant' ? 0.55 : 0.86);
+  const air = (l.body === 'carcass' ? 0 : 1 - (o.ground || 0) * (l.body === 'plant' ? 0.55 : 0.86)) * (l.body === 'swimmer' && l.vertebrate ? 0.4 : 1);
   drawGlow(ctx, l.glow, x, y, r * 3.1 * (o.glowScale ?? 1), 0.3 * (l.glowStrength ?? 1) * alpha * air + (o.windup || 0) * 0.5 + (o.harden || 0) * 0.4);
   ctx.globalCompositeOperation = 'source-over';
 
@@ -1014,7 +1014,10 @@ function drawSwimmer(ctx: CanvasRenderingContext2D, l: Look, r: number, o: DrawO
   const L = r * (2.1 + elong * 0.6) * (1 + neck * 0.4);
   const vert = !!l.vertebrate;
   const ground = o.ground || 0;
-  const halfW = r * (vert ? 0.62 - elong * 0.12 : 0.6 - elong * 0.15);
+  const halfW = r * (vert ? 0.62 - elong * 0.12 : 0.6 - elong * 0.15) * (vert ? l.girth ?? 1 : 1);
+  // a pointed snout (sharks, fish lizards) or a blunt, armoured head (placoderms)
+  const fishSnout = l.snout ?? 0.35;
+  const noseW = 0.62 * (1 - 0.75 * fishSnout), headU = 0.22 + 0.1 * fishSnout;
   const N = Math.min(16, Math.max(4, l.segments || 8));
   const spd = Math.min(1.5, o.speed);
   // a walking body sways from the hips; it does not ripple like a swimmer
@@ -1039,7 +1042,7 @@ function drawSwimmer(ctx: CanvasRenderingContext2D, l: Look, r: number, o: DrawO
         : bx < 0.6 ? 0.94 - 0.56 * (0.5 - 0.5 * Math.cos(((bx - 0.34) / 0.26) * Math.PI))
         : 0.05 + 0.33 * Math.pow(1 - (bx - 0.6) / 0.4, 1.15))
       : vert
-      ? (u < 0.22 ? 0.62 + 0.38 * Math.sqrt(u / 0.22) : 1 - 0.86 * Math.pow((u - 0.22) / 0.78, 1.7))
+      ? (u < headU ? noseW + (1 - noseW) * Math.sqrt(u / headU) : 1 - 0.86 * Math.pow((u - headU) / (1 - headU), 1.7))
       : (u < 0.14 ? 0.55 + 0.45 * Math.sqrt(u / 0.14) : 1 - 0.78 * Math.pow((u - 0.14) / 0.86, 1.35));
     SW[i] = halfW * prof * (1 + (o.pulse || 0) * 0.08);
   }
@@ -1429,12 +1432,18 @@ function drawSwimmer(ctx: CanvasRenderingContext2D, l: Look, r: number, o: DrawO
   // out of the water the body is solid: hide and muscle, not a lit membrane
   if (ground > 0.02) { ctx.fillStyle = rgba(mixHex(l.inner, l.membrane, 0.12), 0.94 * ground * alpha); ctx.fill(); }
   const { g, hx, hy } = bodyFill(ctx, l, r, o.angle, alpha);
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.lineWidth = Math.max(0.8, r * (0.05 + (l.plates || 0) * 0.025));
-  ctx.strokeStyle = rgba(l.membrane, 0.9 * alpha);
-  ctx.stroke();
-  if (o.harden && o.harden > 0) {
+  if (vert) {
+    // a backboned animal is drawn like the land animals: an opaque, countershaded body with an ink contour
+    // (the luminous, translucent look belongs to the cells and the first invertebrates)
+    drawFishBody(ctx, l, r, o, alpha, N, halfW, bodyPath);
+  } else {
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.lineWidth = Math.max(0.8, r * (0.05 + (l.plates || 0) * 0.025));
+    ctx.strokeStyle = rgba(l.membrane, 0.9 * alpha);
+    ctx.stroke();
+  }
+  if (!vert && o.harden && o.harden > 0) {
     ctx.lineWidth = Math.max(1, r * 0.12);
     ctx.strokeStyle = rgba('#fff2c0', 0.7 * o.harden * alpha);
     ctx.stroke();
@@ -1598,11 +1607,66 @@ function drawSwimmer(ctx: CanvasRenderingContext2D, l: Look, r: number, o: DrawO
     drawGlow(ctx, l.glow, L / 2 + r * 0.25, 0, r * (0.35 + pulse * 0.25), (0.5 + pulse * 0.4) * alpha);
     ctx.globalCompositeOperation = 'source-over';
   }
-  // specular sheen along the back
-  ctx.fillStyle = rgba('#ffffff', 0.13 * alpha);
+  // specular sheen along the back (a wet highlight on a fish, a glassy one on a soft body)
+  ctx.fillStyle = rgba('#ffffff', (vert ? 0.07 : 0.13) * alpha);
   ctx.beginPath();
   ctx.ellipse(hx * 0.5 + L * 0.08, hy * 0.5, L * 0.3, halfW * 0.22, 0, 0, TAU);
   ctx.fill();
+}
+
+/** Opaque, countershaded body of a backboned swimmer, with coat bands or spots and an ink contour. */
+function drawFishBody(ctx: CanvasRenderingContext2D, l: Look, r: number, o: DrawOpts, alpha: number, N: number, halfW: number, bodyPath: () => void) {
+  const belly = mixHex(l.membrane, '#f4fbff', 0.22), back = mixHex(l.membrane, l.inner, 0.55), ridge = mixHex(l.inner, '#02060a', 0.25);
+  const ink = mixHex(l.inner, '#02060a', 0.55);
+  bodyPath();
+  ctx.fillStyle = rgba(belly, 0.97 * alpha);
+  ctx.fill();
+  ctx.save();
+  bodyPath();
+  ctx.clip();
+  // the dark back, then the line of the spine (clipped, so both taper with the body)
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = rgba(back, 0.9 * alpha);
+  ctx.lineWidth = halfW * 1.15;
+  ctx.beginPath();
+  for (let i = 0; i <= N; i++) { if (i === 0) ctx.moveTo(SX[i], SY[i]); else ctx.lineTo(SX[i], SY[i]); }
+  ctx.stroke();
+  ctx.strokeStyle = rgba(ridge, 0.55 * alpha);
+  ctx.lineWidth = halfW * 0.32;
+  ctx.stroke();
+  if (l.pattern) {
+    ctx.fillStyle = rgba(l.patternColor || mixHex(l.inner, '#02060a', 0.4), 0.38 * alpha);
+    ctx.beginPath();
+    for (let i = 2; i < N - 1; i += 2) {
+      if (l.pattern === 'spots') {
+        for (const f of [-0.5, 0, 0.5]) { const x = SX[i] + SNX[i] * SW[i] * f, y = SY[i] + SNY[i] * SW[i] * f, rr = r * 0.05; ctx.moveTo(x + rr, y); ctx.arc(x, y, rr, 0, TAU); }
+      } else {
+        const j = i + 1;
+        ctx.moveTo(SX[i] + SNX[i] * SW[i] * 1.2, SY[i] + SNY[i] * SW[i] * 1.2); ctx.lineTo(SX[j] + SNX[j] * SW[j] * 1.2, SY[j] + SNY[j] * SW[j] * 1.2);
+        ctx.lineTo(SX[j] - SNX[j] * SW[j] * 1.2, SY[j] - SNY[j] * SW[j] * 1.2); ctx.lineTo(SX[i] - SNX[i] * SW[i] * 1.2, SY[i] - SNY[i] * SW[i] * 1.2); ctx.closePath();
+      }
+    }
+    ctx.fill();
+  }
+  // light from the upper left of the world
+  const ca = Math.cos(-o.angle), sa = Math.sin(-o.angle);
+  const lx = -0.5 * r * ca + 0.6 * r * sa, ly = -0.5 * r * sa - 0.6 * r * ca;
+  const gr = ctx.createRadialGradient(lx * 0.8, ly * 0.8, r * 0.05, 0, 0, r * 1.7);
+  gr.addColorStop(0, rgba('#ffffff', 0.18 * alpha));
+  gr.addColorStop(0.5, rgba('#ffffff', 0));
+  gr.addColorStop(1, rgba('#000000', 0.2 * alpha));
+  ctx.fillStyle = gr;
+  ctx.fillRect(-r * 4, -r * 4, r * 8, r * 8);
+  ctx.restore();
+  bodyPath();
+  ctx.lineWidth = Math.max(0.7, r * 0.03);
+  ctx.strokeStyle = rgba(ink, 0.8 * alpha);
+  ctx.stroke();
+  if (o.harden && o.harden > 0) {
+    ctx.lineWidth = Math.max(1, r * 0.12);
+    ctx.strokeStyle = rgba('#fff2c0', 0.7 * o.harden * alpha);
+    ctx.stroke();
+  }
 }
 
 function drawFrond(ctx: CanvasRenderingContext2D, l: Look, r: number, o: DrawOpts, alpha: number) {

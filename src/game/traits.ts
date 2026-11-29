@@ -1051,7 +1051,8 @@ export function deriveStats(traits: TraitLevels, eraIndex = 1): Stats {
   s.maxHp *= 1 + (eraIndex - 1) * 0.5;
   // Era VII: the amniote body is a land body: dry skin and lungs, legs under it
   if (eraIndex >= 7) {
-    s.breathDrain *= 0.2;
+    // the amniote breathes air: being ashore no longer costs breath (Lungs were the Era VI negotiation)
+    s.breathDrain = 0;
     s.landSpeed = Math.max(s.landSpeed, 0.95);
   }
   // Era IX on: the survivors are small, and small bodies burn less. A lineage's whole history of armour and

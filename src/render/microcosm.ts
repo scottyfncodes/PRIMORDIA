@@ -125,8 +125,11 @@ export class Microcosm {
     m.kind = kind; m.v = Math.floor(Math.random() * VARIANTS); m.rot = rand(0, TAU); m.s = rand(0.6, 1.25); m.a = rand(0.5, 1);
   }
 
-  /** Screen-space layers drawn behind the world. */
-  drawBack(ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, z: number, env: Environment, light: number, dt: number) {
+  /**
+   * Screen-space layers drawn behind the world. `lit`: the world shader already lit the water.
+   * `fade` 0..1 thins the layers out where the view closes on a shore.
+   */
+  drawBack(ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, z: number, env: Environment, light: number, dt: number, lit = false, fade = 1) {
     this.time += dt;
     const st = this.style;
     const t = this.time;
@@ -134,7 +137,7 @@ export class Microcosm {
     const micro = era <= 3;
 
     // illumination field: the soft disc of light from the microscope's condenser
-    {
+    if (!lit) {
       const ix = w * (0.5 + Math.sin(t * 0.05) * 0.08), iy = h * (0.42 + Math.cos(t * 0.04) * 0.05);
       const R = Math.max(w, h) * 0.78;
       const g = ctx.createRadialGradient(ix, iy, 0, ix, iy, R);
@@ -159,7 +162,7 @@ export class Microcosm {
       const px = mod(g.x * W - cx * z * g.d + g.ox, W) - w * 0.3;
       const py = mod(g.y * H - cy * z * g.d + g.oy, H) - h * 0.3;
       const s = g.s * (1 + Math.sin(t * 0.6 + g.ph) * 0.04);
-      ctx.globalAlpha = g.a * (0.6 + light * 0.4);
+      ctx.globalAlpha = g.a * (0.6 + light * 0.4) * fade;
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate(g.ang + Math.sin(t * 0.2 + g.ph) * 0.2);
@@ -170,7 +173,7 @@ export class Microcosm {
     ctx.globalCompositeOperation = 'source-over';
 
     // fluid flow: faint streaks advected by the local current
-    const flowA = st.flow * (micro ? 1 : 0.6);
+    const flowA = st.flow * (micro ? 1 : 0.6) * fade;
     if (flowA > 0.05) {
       const sp = Math.hypot(curX, curY);
       if (sp > 1) {
@@ -202,7 +205,7 @@ export class Microcosm {
       m.lastX = px; m.lastY = py;
       const spr = this.sprite(m.kind, m.v);
       const size = (m.kind === 'lumen' ? 30 : m.kind === 'clump' ? 34 : m.kind === 'snow' ? 26 : 24) * m.s * (0.55 + m.d * 0.7);
-      const a = m.a * (m.kind === 'lumen' ? 0.55 + 0.45 * Math.sin(t * 1.5 + m.rot * 4) : 0.42) * (0.45 + m.d * 0.55);
+      const a = m.a * (m.kind === 'lumen' ? 0.55 + 0.45 * Math.sin(t * 1.5 + m.rot * 4) : 0.42) * (0.45 + m.d * 0.55) * fade;
       if (m.kind === 'lumen') ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = a;
       ctx.save();
@@ -222,9 +225,9 @@ export class Microcosm {
       s.oy += (curY * s.d * 0.5 + (Math.random() - 0.5) * jig * 2) * dt;
       const px = mod(s.x * w * 1.2 - cx * z * s.d * 0.4 + s.ox, w * 1.2) - w * 0.1;
       const py = mod(s.y * h * 1.2 - cy * z * s.d * 0.4 + s.oy, h * 1.2) - h * 0.1;
-      ctx.globalAlpha = s.a * (0.5 + light * 0.5);
+      ctx.globalAlpha = s.a * (0.5 + light * 0.5) * fade;
       const sz = s.s * s.d * 1.6;
-      ctx.fillRect(px, py, sz, sz);
+      ctx.beginPath(); ctx.arc(px, py, sz * 0.56, 0, TAU); ctx.fill();
     }
     ctx.globalAlpha = 1;
   }

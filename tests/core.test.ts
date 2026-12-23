@@ -7,6 +7,7 @@ import { Progress, type KV } from '../src/game/progress';
 import { Game } from '../src/game/game';
 import { SPECIES, SPECIES_BY_ID } from '../src/sim/species';
 import { cladeOf } from '../src/game/codex';
+import { shadeVolume } from '../src/render/tetrapod';
 
 describe('spatial grid', () => {
   it('finds items within radius only', () => {
@@ -942,5 +943,28 @@ describe('stabilisation: dead ends and the herbivore niche', () => {
     const a = toEra(1), b = toEra(8);
     const ma = a.world.spawnNutrient(0, 0, 'dna')!, mb = b.world.spawnNutrient(0, 0, 'dna')!;
     expect(mb.dna).toBeGreaterThan(ma.dna * 3);
+  });
+});
+
+describe('body shading', () => {
+  it('keeps the lit flank toward the sun (upper left) whichever way the animal faces', () => {
+    for (let k = 0; k < 8; k++) {
+      const angle = k * Math.PI / 4 + 0.2;
+      // a straight spine along x; record which flank each fill covers
+      const fills: { y: number; light: boolean }[] = [];
+      let pts: number[] = [];
+      const ctx = {
+        fillStyle: '', beginPath() { pts = []; }, closePath() {}, moveTo(_x: number, y: number) { pts.push(y); }, lineTo(_x: number, y: number) { pts.push(y); },
+        fill() { fills.push({ y: pts.reduce((a, b) => a + b, 0) / pts.length, light: ctx.fillStyle.startsWith('rgba(255') }); },
+      };
+      const n = 4, line = [0, 1, 2, 3, 4], zero = [0, 0, 0, 0, 0], one = [1, 1, 1, 1, 1];
+      shadeVolume(ctx as unknown as CanvasRenderingContext2D, line, zero, zero, one, one, n, angle, 1, true);
+      expect(fills.some((f) => f.light) && fills.some((f) => !f.light)).toBe(true);
+      for (const f of fills) {
+        // the flank's direction on screen
+        const x = -Math.sin(angle) * f.y, y = Math.cos(angle) * f.y;
+        expect(x * -0.655 + y * -0.756 > 0).toBe(f.light);
+      }
+    }
   });
 });

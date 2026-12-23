@@ -15,7 +15,7 @@ type DecorKind = 'pebble' | 'moss' | 'lichen' | 'sprig' | 'grass' | 'fern' | 'ho
 
 interface Sprite { img: HTMLCanvasElement; shadow: HTMLCanvasElement | null }
 
-interface Biome {
+export interface Biome {
   ground: string;
   /** soft colour fields laid over the ground: [meadow, shade, bare] */
   patches: string[];
@@ -28,6 +28,12 @@ interface Biome {
   density: number;
   /** tall plants whose crowns pass over the animals: [kind, share of tree cells] */
   trees: [DecorKind, number][];
+  /** 0..1: how much of the open ground is turf rather than grit (world shader) */
+  turf: number;
+  /** 0..1: embers glowing in the ground (world shader) */
+  embers: number;
+  /** ground detail scale: larger where a small body brings the camera close (world shader) */
+  grain?: number;
 }
 
 const BIOMES: Record<number, Biome> = {
@@ -36,35 +42,35 @@ const BIOMES: Record<number, Biome> = {
     ground: '#7f7a64', patches: ['#5c8040', '#5b5a4c', '#a59c7e'], sand: '#e2d2a6',
     leaf: ['#2f5a2c', '#5d9a44', '#b4dc7c'],
     decor: [['moss', 0.3], ['lichen', 0.24], ['pebble', 0.22], ['sprig', 0.2], ['crack', 0.04]],
-    density: 0.62, trees: [],
+    density: 0.62, trees: [], turf: 0.18, embers: 0,
   },
   // VII: red earth, fern scrub and cycads
   7: {
     ground: '#9a6c48', patches: ['#6c7e3c', '#7c4e34', '#bd8e58'], sand: '#e8d0a0',
     leaf: ['#2c5226', '#5a8e3a', '#b9d873'],
     decor: [['fern', 0.3], ['horsetail', 0.16], ['cycad', 0.14], ['pebble', 0.12], ['moss', 0.1], ['crack', 0.12], ['log', 0.06]],
-    density: 0.72, trees: [['treefern', 0.16]],
+    density: 0.72, trees: [['treefern', 0.16]], turf: 0.22, embers: 0,
   },
   // VIII: deep green, conifer forest
   8: {
     ground: '#4c7036', patches: ['#74993f', '#2f4c2a', '#8c8a48'], sand: '#e4d3a2',
     leaf: ['#234a26', '#4f8a3a', '#b0d870'],
     decor: [['fern', 0.36], ['horsetail', 0.14], ['cycad', 0.16], ['moss', 0.12], ['log', 0.08], ['pebble', 0.08], ['sprig', 0.06]],
-    density: 0.82, trees: [['conifer', 0.34], ['treefern', 0.14]],
+    density: 0.82, trees: [['conifer', 0.34], ['treefern', 0.14]], turf: 0.95, embers: 0,
   },
   // IX: the burned world. Grey ash over black earth, charred stumps, fallen trunks, bones — and the first ferns coming back
   9: {
     ground: '#6a6158', patches: ['#7c7266', '#433c36', '#988c7c'], sand: '#c2b8a8',
     leaf: ['#33402a', '#5c6c3e', '#9aa868'],
     decor: [['ash', 0.22], ['stump', 0.16], ['log', 0.14], ['crack', 0.12], ['pebble', 0.12], ['fern', 0.12], ['bones', 0.06]],
-    density: 0.6, trees: [['snag', 0.22]],
+    density: 0.6, trees: [['snag', 0.22]], turf: 0, embers: 1, grain: 2.1,
   },
   // X: green again. Broadleaf forest and open grassy glades, flowers, and reed beds along the water
   10: {
     ground: '#5c773a', patches: ['#88a24c', '#3c5a2a', '#a9a25e'], sand: '#e6d8a8',
     leaf: ['#285024', '#56963a', '#b6de78'],
     decor: [['grass', 0.32], ['flower', 0.16], ['fern', 0.12], ['moss', 0.1], ['sprig', 0.08], ['pebble', 0.08], ['log', 0.06]],
-    density: 0.78, trees: [['broadleaf', 0.3], ['conifer', 0.06]],
+    density: 0.78, trees: [['broadleaf', 0.3], ['conifer', 0.06]], turf: 1, embers: 0, grain: 1.2,
   },
 };
 
@@ -98,14 +104,14 @@ export class Terrain {
     for (let i = 0; i < 46; i++) this.motes.push({ x: rnd(), y: rnd(), s: 0.7 + rnd() * 1.6, d: 0.9 + rnd() * 0.7, a: 0.25 + rnd() * 0.55, ph: rnd() * TAU });
   }
 
-  private biome(era: number): Biome { return BIOMES[clamp(era, 6, 10)]; }
+  biome(era: number): Biome { return BIOMES[clamp(era, 6, 10)]; }
 
   update(env: Environment, cx: number, cy: number, dt: number) {
     this.landK = damp(this.landK, env.land && env.isLand(cx, cy) ? 1 : 0, 3, dt);
   }
 
   /** Distance inland from the nearest water's edge (negative in the water). */
-  private shoreDist(env: Environment, x: number, y: number): number {
+  shoreDist(env: Environment, x: number, y: number): number {
     let d = env.coastY(x) - y;
     const [ix, iy] = env.island;
     const idx = x - ix, idy = y - iy, id = Math.hypot(idx, idy);
@@ -121,13 +127,21 @@ export class Terrain {
 
   // ───────────────────────── ground ─────────────────────────
 
-  /** Ground, shoreline and low plants. Drawn in world space, beneath every animal. */
-  drawGround(ctx: CanvasRenderingContext2D, env: Environment, era: number, minX: number, minY: number, maxX: number, maxY: number) {
+  /**
+   * Ground, shoreline and low plants. Drawn in world space, beneath every animal.
+   * `lit`: the world shader has already painted ground and water, so only what grows on them is drawn here.
+   */
+  drawGround(ctx: CanvasRenderingContext2D, env: Environment, era: number, minX: number, minY: number, maxX: number, maxY: number, lit = false) {
     // a life only moves forward through the eras: the last biome's baked plants will not be drawn again, so let them go
     // (canvas memory is tight on iPhone Safari; a new run re-bakes what it needs)
     if (era !== this.spriteEra) { this.sprites.clear(); this.spriteEra = era; }
-    const t = env.time, k = env.scale;
     const B = this.biome(era);
+    if (lit) {
+      this.drawCover(ctx, env, B, minX, minY, maxX, maxY);
+      if (env.river) this.drawReeds(ctx, env, minX, minY, maxX, maxY, B);
+      return;
+    }
+    const t = env.time, k = env.scale;
     const pad = (maxX - minX) * 0.1;
     const x0 = minX - pad, x1 = maxX + pad;
     const n = 64;
@@ -233,6 +247,25 @@ export class Terrain {
     }
     ctx.globalAlpha = 1;
 
+    this.drawCover(ctx, env, B, minX, minY, maxX, maxY);
+    ctx.restore();
+
+    // ── the lake ──
+    if (lake) this.drawLake(ctx, env, lakeLoop, lx, ly, band, t);
+    // ── the river (Era X) ──
+    if (env.river) this.drawRiver(ctx, env, minX, minY, maxX, maxY, band, t, B);
+
+    // sunlit edge where water meets sand
+    if (!beach) return;
+    ctx.beginPath(); coast(0); if (lake) lakeLoop(0);
+    ctx.strokeStyle = 'rgba(255,250,228,0.34)';
+    ctx.lineWidth = band * 0.045;
+    ctx.stroke();
+  }
+
+  /** Low plants and stones scattered over the ground, and the shadows of the tall ones. */
+  private drawCover(ctx: CanvasRenderingContext2D, env: Environment, B: Biome, minX: number, minY: number, maxX: number, maxY: number) {
+    const t = env.time, k = env.scale, band = 120 * k;
     // ground cover
     const C = 150 * k;
     const cx0 = Math.floor(minX / C) - 1, cx1 = Math.ceil(maxX / C) + 1;
@@ -263,19 +296,6 @@ export class Terrain {
       const sp = this.sprite(kind, Math.floor(h * 97) % VARIANTS, B);
       if (sp.shadow) this.stamp(ctx, sp.shadow, px + size * HEIGHT[kind], py + size * HEIGHT[kind] * 1.25, size * 1.04, h * 40, 0.34);
     });
-    ctx.restore();
-
-    // ── the lake ──
-    if (lake) this.drawLake(ctx, env, lakeLoop, lx, ly, band, t);
-    // ── the river (Era X) ──
-    if (env.river) this.drawRiver(ctx, env, minX, minY, maxX, maxY, band, t, B);
-
-    // sunlit edge where water meets sand
-    if (!beach) return;
-    ctx.beginPath(); coast(0); if (lake) lakeLoop(0);
-    ctx.strokeStyle = 'rgba(255,250,228,0.34)';
-    ctx.lineWidth = band * 0.045;
-    ctx.stroke();
   }
 
   /** Waves running up the beach: each lace of foam rides in, thins and dies on the sand. */
@@ -347,7 +367,7 @@ export class Terrain {
    */
   private drawRiver(ctx: CanvasRenderingContext2D, env: Environment, minX: number, minY: number, maxX: number, maxY: number, band: number, t: number, B: Biome) {
     const P = env.riverPts;
-    const vis = (i: number) => { const a = P[i], b = P[i + 1], m = Math.max(a.w, b.w) * 3; return Math.max(a.x, b.x) + m > minX && Math.min(a.x, b.x) - m < maxX && Math.max(a.y, b.y) + m > minY && Math.min(a.y, b.y) - m < maxY; };
+    const vis = (i: number) => riverVisible(P, i, minX, minY, maxX, maxY);
     let any = false;
     for (let i = 0; i < P.length - 1; i++) if (vis(i)) { any = true; break; }
     if (!any) return;
@@ -399,9 +419,14 @@ export class Terrain {
       }
       ctx.stroke();
     }
-    // reed beds: the wetland fringe
-    const reed = this.sprite('reed', 0, B);
-    for (let i = 0; i < P.length - 1; i++) {
+    this.drawReeds(ctx, env, minX, minY, maxX, maxY, B);
+  }
+
+  /** Reed beds: the wetland fringe. */
+  private drawReeds(ctx: CanvasRenderingContext2D, env: Environment, minX: number, minY: number, maxX: number, maxY: number, B: Biome) {
+    const P = env.riverPts, t = env.time, band = 120 * env.scale;
+    const vis = (i: number) => riverVisible(P, i, minX, minY, maxX, maxY);
+        for (let i = 0; i < P.length - 1; i++) {
       if (!vis(i)) continue;
       const a = P[i], b = P[i + 1], dx = b.x - a.x, dy = b.y - a.y, dl = Math.hypot(dx, dy) || 1;
       for (let q = 0; q < 6; q++) {
@@ -409,7 +434,9 @@ export class Terrain {
         if (h > 0.7) continue;
         const side = q % 2 ? 1 : -1, w = a.w + (b.w - a.w) * u;
         const x = a.x + dx * u - (dy / dl) * w * side * (0.95 + h * 0.3), y = a.y + dy * u + (dx / dl) * w * side * (0.95 + h * 0.3);
-        this.stamp(ctx, reed.img, x, y, band * (0.55 + h * 0.45), h * 30 + Math.sin(t + i) * 0.04, 1);
+        const reed = this.sprite('reed', (i + q) % VARIANTS, B), size = band * (0.3 + h * 0.3);
+        if (reed.shadow) this.stamp(ctx, reed.shadow, x + size * 0.05, y + size * 0.07, size, h * 30, 0.3);
+        this.stamp(ctx, reed.img, x, y, size, h * 30 + Math.sin(t + i) * 0.04, 1);
       }
     }
   }
@@ -513,7 +540,7 @@ export class Terrain {
       const py = mod(m.y * h * 1.3 - cy * z * m.d * 0.5 - time * 5 * m.d, h * 1.3) - h * 0.15;
       ctx.globalAlpha = m.a * k * (0.45 + 0.55 * Math.sin(time * 1.3 + m.ph * 3));
       const s = m.s * m.d;
-      ctx.fillRect(px, py, s, s);
+      ctx.beginPath(); ctx.arc(px, py, s * 0.56, 0, TAU); ctx.fill();
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
@@ -930,32 +957,52 @@ const PAINT: Record<DecorKind, Painter> = {
     g.beginPath(); g.arc(0, 0, R * 0.05, 0, TAU); g.fill();
   },
   stump(g, R, rnd) {
-    // a charred stump: black bark, a burnt-orange heart still smouldering in the cracks
-    const r0 = R * (0.32 + rnd() * 0.1);
-    g.fillStyle = '#1e1a16';
-    g.beginPath();
-    for (let i = 0; i <= 12; i++) { const a = (i / 12) * TAU, rr = r0 * (0.88 + 0.16 * Math.sin(a * 5 + rnd())); if (i === 0) g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); else g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
-    g.closePath(); g.fill();
-    g.fillStyle = '#4a3a2c';
-    g.beginPath(); g.arc(0, 0, r0 * 0.72, 0, TAU); g.fill();
-    g.strokeStyle = 'rgba(20,14,10,0.7)'; g.lineWidth = R * 0.02;
-    for (const q of [0.25, 0.48]) { g.beginPath(); g.arc(0, 0, r0 * q, 0, TAU); g.stroke(); }
-    g.strokeStyle = 'rgba(255,120,40,0.5)'; g.lineWidth = R * 0.02;
-    g.beginPath(); for (let i = 0; i < 4; i++) { const a = rnd() * TAU; g.moveTo(Math.cos(a) * r0 * 0.2, Math.sin(a) * r0 * 0.2); g.lineTo(Math.cos(a) * r0 * 0.7, Math.sin(a) * r0 * 0.7); } g.stroke();
-    // roots
-    g.strokeStyle = '#1e1a16'; g.lineWidth = R * 0.07;
-    for (let i = 0; i < 5; i++) { const a = rnd() * TAU; g.beginPath(); g.moveTo(Math.cos(a) * r0 * 0.8, Math.sin(a) * r0 * 0.8); g.quadraticCurveTo(Math.cos(a + 0.2) * R * 0.6, Math.sin(a + 0.2) * R * 0.6, Math.cos(a + 0.1) * R * 0.85, Math.sin(a + 0.1) * R * 0.85); g.stroke(); }
+    // a charred stump: buttress roots running into the ash, a ragged collar of burnt bark, and a heart that still smoulders
+    const r0 = R * (0.34 + rnd() * 0.06), n = 6 + Math.floor(rnd() * 2), off = rnd() * TAU;
+    for (let i = 0; i < n; i++) {
+      const a = off + (i / n) * TAU + (rnd() - 0.5) * 0.5, len = R * (0.5 + rnd() * 0.36), bend = (rnd() - 0.5) * 1.3, w = r0 * (0.16 + rnd() * 0.12);
+      const nx = -Math.sin(a), ny = Math.cos(a), ex = Math.cos(a + bend) * len, ey = Math.sin(a + bend) * len, cx = Math.cos(a) * len * 0.55, cy = Math.sin(a) * len * 0.55;
+      const grad = g.createLinearGradient(0, 0, ex, ey);
+      grad.addColorStop(0, '#3a3029'); grad.addColorStop(0.6, '#332a24'); grad.addColorStop(1, 'rgba(60,50,42,0)');
+      g.fillStyle = grad;
+      g.beginPath(); g.moveTo(nx * w, ny * w); g.quadraticCurveTo(cx + nx * w * 0.5, cy + ny * w * 0.5, ex, ey); g.quadraticCurveTo(cx - nx * w * 0.5, cy - ny * w * 0.5, -nx * w, -ny * w); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(150,128,108,0.28)'; g.lineWidth = R * 0.012;
+      const s = nx * -0.65 + ny * -0.76 > 0 ? 0.45 : -0.45;
+      g.beginPath(); g.moveTo(nx * w * s + Math.cos(a) * r0, ny * w * s + Math.sin(a) * r0); g.quadraticCurveTo(cx + nx * w * s * 0.6, cy + ny * w * s * 0.6, ex * 0.86, ey * 0.86); g.stroke();
+    }
+    const ring = (k: number, rough: number) => {
+      g.beginPath();
+      for (let i = 0; i <= 44; i++) { const a = (i % 44) / 44 * TAU, rr = r0 * k * (1 + Math.sin(a * 7 + off) * rough + Math.sin(a * 17 + off * 3) * rough * 0.7); if (i === 0) g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); else g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      g.closePath();
+    };
+    const bark = g.createLinearGradient(-r0, -r0, r0, r0);
+    bark.addColorStop(0, '#6a5b4e'); bark.addColorStop(0.45, '#2e2620'); bark.addColorStop(1, '#120e0b');
+    ring(1, 0.055); g.fillStyle = bark; g.fill();
+    const wood = g.createRadialGradient(r0 * 0.12, r0 * 0.14, 0, 0, 0, r0 * 0.8);
+    wood.addColorStop(0, '#0e0a08'); wood.addColorStop(0.35, '#241a14'); wood.addColorStop(0.8, '#57432f'); wood.addColorStop(1, '#2a1f17');
+    ring(0.78, 0.03); g.fillStyle = wood; g.fill();
+    g.strokeStyle = 'rgba(18,12,8,0.55)'; g.lineWidth = R * 0.008;
+    for (let q = 0.36; q < 0.74; q += 0.09) { ring(q, 0.03); g.stroke(); }
+    const ember = g.createRadialGradient(r0 * 0.1, r0 * 0.1, 0, r0 * 0.1, r0 * 0.1, r0 * 0.4);
+    ember.addColorStop(0, 'rgba(255,150,60,0.75)'); ember.addColorStop(0.4, 'rgba(230,80,24,0.4)'); ember.addColorStop(1, 'rgba(200,50,10,0)');
+    g.fillStyle = ember; g.fillRect(-r0, -r0, r0 * 2, r0 * 2);
+    g.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const a = rnd() * TAU, l = r0 * (0.45 + rnd() * 0.3);
+      g.beginPath(); g.moveTo(Math.cos(a) * r0 * 0.12, Math.sin(a) * r0 * 0.12); g.quadraticCurveTo(Math.cos(a + 0.25) * l * 0.6, Math.sin(a + 0.25) * l * 0.6, Math.cos(a) * l, Math.sin(a) * l);
+      g.strokeStyle = '#120c08'; g.lineWidth = R * 0.022; g.stroke();
+      g.strokeStyle = 'rgba(255,126,44,0.7)'; g.lineWidth = R * 0.007; g.stroke();
+    }
   },
   ash(g, R, rnd) {
-    // a drift of pale ash, wind-rippled
-    for (let i = 0; i < 6; i++) {
-      const a = rnd() * TAU, d = rnd() * R * 0.4, rr = R * (0.3 + rnd() * 0.25);
-      const grad = g.createRadialGradient(Math.cos(a) * d, Math.sin(a) * d, 0, Math.cos(a) * d, Math.sin(a) * d, rr);
-      grad.addColorStop(0, 'rgba(196,188,178,0.55)'); grad.addColorStop(1, 'rgba(196,188,178,0)');
-      g.fillStyle = grad; g.beginPath(); g.arc(Math.cos(a) * d, Math.sin(a) * d, rr, 0, TAU); g.fill();
+    // a drift of pale ash feathered out by the wind: overlapping soft tongues, no edge anywhere
+    for (let i = 0; i < 26; i++) {
+      const x = (rnd() + rnd() - 1) * R * 0.5, y = (rnd() + rnd() - 1) * R * 0.3, rr = R * (0.1 + rnd() * 0.22) * (1 - Math.hypot(x, y) / R * 0.6), k = 2 + rnd() * 1.2;
+      g.save(); g.translate(x, y); g.rotate(0.25 + (rnd() - 0.5) * 0.2); g.scale(Math.min(k, (R * 0.95 - Math.abs(x)) / rr), 0.7);
+      const grad = g.createRadialGradient(0, 0, 0, 0, 0, rr);
+      grad.addColorStop(0, 'rgba(188,178,166,0.17)'); grad.addColorStop(1, 'rgba(188,178,166,0)');
+      g.fillStyle = grad; g.beginPath(); g.arc(0, 0, rr, 0, TAU); g.fill(); g.restore();
     }
-    g.strokeStyle = 'rgba(230,224,214,0.35)'; g.lineWidth = R * 0.012;
-    for (let i = 0; i < 6; i++) { const y = (i / 5 - 0.5) * R * 0.8; g.beginPath(); g.moveTo(-R * 0.5, y); g.quadraticCurveTo(0, y - R * 0.08, R * 0.5, y + R * 0.04); g.stroke(); }
   },
   bones(g, R, rnd) {
     // scattered bones bleaching on the ash: a few ribs, a long bone, vertebrae
@@ -1012,13 +1059,17 @@ const PAINT: Record<DecorKind, Painter> = {
     for (let i = 0; i < 5; i++) { const a = rnd() * TAU, d = R * (0.2 + rnd() * 0.5); g.beginPath(); g.arc(Math.cos(a) * d, Math.sin(a) * d, R * 0.014, 0, TAU); g.fill(); }
   },
   reed(g, R, rnd, B) {
-    // a clump of reeds and rushes with brown seed heads
-    for (let i = 0; i < 16; i++) {
-      const a = rnd() * TAU, len = R * (0.5 + rnd() * 0.45);
-      g.strokeStyle = i % 3 ? B.leaf[1] : mixHex(B.leaf[2], '#d8d080', 0.4);
-      g.lineWidth = R * 0.03;
-      g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * len, Math.sin(a) * len); g.stroke();
-      if (i % 4 === 0) { g.fillStyle = '#6a4424'; g.beginPath(); g.ellipse(Math.cos(a) * len * 0.85, Math.sin(a) * len * 0.85, R * 0.07, R * 0.03, a, 0, TAU); g.fill(); }
+    // a clump of rushes from above: fine blades arching out of the mud and laid over by the wind, a few brown seed heads
+    const lean = rnd() * TAU;
+    for (let i = 0; i < 46; i++) {
+      const a = rnd() * TAU, len = R * (0.34 + rnd() * 0.56), bx = Math.cos(a * 3) * R * 0.14 * rnd(), by = Math.sin(a * 3) * R * 0.14 * rnd();
+      const ex = bx + Math.cos(a) * len + Math.cos(lean) * R * 0.16, ey = by + Math.sin(a) * len + Math.sin(lean) * R * 0.16;
+      const grad = g.createLinearGradient(bx, by, ex, ey), tip = i % 4 === 0 ? '#c9c07a' : B.leaf[2];
+      grad.addColorStop(0, B.leaf[0]); grad.addColorStop(0.6, B.leaf[1]); grad.addColorStop(1, tip);
+      const nx = -Math.sin(a), ny = Math.cos(a), w = R * 0.022, mx = (bx + ex) / 2 - Math.cos(lean) * R * 0.05, my = (by + ey) / 2 - Math.sin(lean) * R * 0.05;
+      g.fillStyle = grad;
+      g.beginPath(); g.moveTo(bx + nx * w, by + ny * w); g.quadraticCurveTo(mx + nx * w, my + ny * w, ex, ey); g.quadraticCurveTo(mx - nx * w, my - ny * w, bx - nx * w, by - ny * w); g.closePath(); g.fill();
+      if (i % 9 === 0) { g.fillStyle = '#6e4526'; g.beginPath(); g.ellipse(bx + (ex - bx) * 0.86, by + (ey - by) * 0.86, R * 0.055, R * 0.02, Math.atan2(ey - by, ex - bx), 0, TAU); g.fill(); }
     }
   },
   treefern(g, R, rnd, B) {
@@ -1032,3 +1083,9 @@ const PAINT: Record<DecorKind, Painter> = {
     g.beginPath(); g.arc(0, 0, cr, 0, TAU); g.fill();
   },
 };
+
+/** Is river segment `i` (with its banks) in view? */
+function riverVisible(P: Environment['riverPts'], i: number, minX: number, minY: number, maxX: number, maxY: number) {
+  const a = P[i], b = P[i + 1], m = Math.max(a.w, b.w) * 3;
+  return Math.max(a.x, b.x) + m > minX && Math.min(a.x, b.x) - m < maxX && Math.max(a.y, b.y) + m > minY && Math.min(a.y, b.y) - m < maxY;
+}

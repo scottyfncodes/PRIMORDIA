@@ -9,6 +9,10 @@ A mobile-first evolutionary survival arcade game. Begin as a single cell in a pr
 
 **On land** (Eras VI–VIII, `src/render/terrain.ts`) the world is drawn from above as living ground: soil whose colour drifts from meadow to bare earth, a beach that grades from dry sand to the wet edge with swash running up it, and plant life that changes with the era: moss and lichen on the first bare shores, ferns and cycads on the red earth of the reptile age, conifer forest in the age of dinosaurs. Tall crowns pass over the animals and thin out above the player; cloud shadows cross the ground, and in Era VIII so does the shadow of something flying. Out of the water a body is no longer a lit membrane: it is hide, drawn like a plate in a natural-history atlas (`src/render/tetrapod.ts`): an ink contour, countershading, scales, feathers or fur, coat patterns, and a skull, neck, barrel and tail of each animal's own proportions. Limbs are two bones and a foot, solved from where each foot is planted: a sprawler swings its body, an upright walker carries it, a biped strides. After the impact the land is ash, charred snags and bones under a brown sky; in the age of mammals it greens again, with a river, reed beds and broadleaf forest.
 
+**Light.** Everything that is not alive is painted by one fragment shader (`src/render/world.ts`, `worldShader.ts`): fluid under the condenser, sea floor and caustics, surf, sand, soil and turf. It reads the simulation's own coastline as a distance field, so what you see is where you can stand. Boulders and vents (`stone.ts`) are sculpted as height fields and lit per pixel. The sun is always at the upper left, for ground, stone and animals alike. The 2D painters remain as the fallback: without WebGL2, or when a slow device has stepped quality down to the floor, the ground and water are drawn in Canvas 2D.
+
+**The interface** is the instrument you are looking through: engraved scales, culture dishes, and one warm paper label for the action that matters on each screen.
+
 ## Evolving
 Eat to grow; each quarter of growth is a visible step. Spend DNA on mutations that change both body and behaviour. When fully grown with enough mutations, the helix becomes **Leap**: choose between two branches of the tree of life (each body plan carries an inherited gift), then watch the metamorphosis: endosymbiosis, cell division, gastrulation, a backbone, limbs, an egg that cracks from within, a crown of feathers.
 
@@ -73,7 +77,7 @@ GITCRAFT only reads the traces. These are simulated lives: a diagnostic instrume
 | Engine | `src/engine/` | math, spatial hash grid, touch/keyboard input, procedural WebAudio |
 | Simulation | `src/sim/` | environment fields (zones, light, currents, heat, thicket density), species data, pooled organisms & nutrients, ecosystem AI |
 | Gameplay | `src/game/` | player, data-driven mutation traits, eras & forms, progression, persistence |
-| Rendering | `src/render/` | Canvas 2D: procedural organism drawing, parallax background, land terrain with baked plant sprites, cached glow sprites, pooled particles |
+| Rendering | `src/render/` | Canvas 2D over a WebGL2 world shader: procedural organism drawing, parallax background, land terrain with baked plant sprites, cached glow sprites, pooled particles |
 | UI | `src/ui/` | DOM HUD and menus (evolution chamber, era leap, field-journal codex, tree of life, lineage ribbon, death summary) |
 
 Species taxonomy for the Codex lives in `src/game/codex.ts` (one clade entry per species; everything else is derived).

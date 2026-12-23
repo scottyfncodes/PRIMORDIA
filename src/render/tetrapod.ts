@@ -104,8 +104,11 @@ export function drawTetrapod(ctx: CanvasRenderingContext2D, l: Look, r: number, 
     ctx.save();
     ctx.translate(wx * ca - wy * sa, wx * sa + wy * ca);
     bodyPath(ctx, 1.08);
-    ctx.fillStyle = rgba('#05100a', 0.26 * ground * alpha);
+    ctx.fillStyle = rgba('#05100a', 0.3 * ground * alpha);
     ctx.fill();
+    // the soft edge of the shadow
+    ctx.strokeStyle = rgba('#05100a', 0.09 * ground * alpha);
+    for (const w of lod ? [0.12, 0.26] : [0.18]) { ctx.lineWidth = r * w; ctx.stroke(); }
     ctx.restore();
   }
 
@@ -172,6 +175,7 @@ export function drawTetrapod(ctx: CanvasRenderingContext2D, l: Look, r: number, 
   g.addColorStop(1, rgba('#000000', 0.22 * alpha));
   ctx.fillStyle = g;
   ctx.fillRect(-L, -L, L * 2, L * 2);
+  shadeVolume(ctx, SX, SY, NX, NY, SW, K, o.angle, alpha, detail >= 0.9);
   // wet skin in the water
   if (swim > 0.3) {
     ctx.fillStyle = rgba('#d8f6ff', 0.1 * swim * alpha);
@@ -205,6 +209,27 @@ export function drawTetrapod(ctx: CanvasRenderingContext2D, l: Look, r: number, 
     drawGlow(ctx, l.glow, f.nose + r * 0.12, 0, r * (0.3 + pulse * 0.2), (0.35 + pulse * 0.3) * alpha);
     ctx.globalCompositeOperation = 'source-over';
   }
+}
+
+/**
+ * Give a body its roundness: the flank turned from the sun rolls into shade and the one toward it catches light.
+ * Works on any spine (points, normals, half-widths), so each part of a curving body is lit by where it faces.
+ * Call inside the body's clip.
+ */
+export function shadeVolume(ctx: CanvasRenderingContext2D, X: ArrayLike<number>, Y: ArrayLike<number>, nx: ArrayLike<number>, ny: ArrayLike<number>, W: ArrayLike<number>, n: number, angle: number, alpha: number, fine: boolean) {
+  const c = Math.cos(-angle), s = Math.sin(-angle);
+  const ux = -0.655 * c + 0.756 * s, uy = -0.655 * s - 0.756 * c; // toward the sun, in the body's frame
+  const side = (sign: number, reach: number) => {
+    ctx.beginPath();
+    for (let i = 0; i <= n; i++) { const f = nx[i] * ux + ny[i] * uy, e = (f < 0 ? -1 : 1) * sign * W[i] * 1.12; if (i === 0) ctx.moveTo(X[i] + nx[i] * e, Y[i] + ny[i] * e); else ctx.lineTo(X[i] + nx[i] * e, Y[i] + ny[i] * e); }
+    for (let i = n; i >= 0; i--) { const f = nx[i] * ux + ny[i] * uy, e = (f < 0 ? -1 : 1) * sign * W[i] * (1.12 - Math.min(1, Math.abs(f) * 1.25) * reach); ctx.lineTo(X[i] + nx[i] * e, Y[i] + ny[i] * e); }
+    ctx.closePath(); ctx.fill();
+  };
+  const steps = fine ? 10 : 3;
+  ctx.fillStyle = rgba('#0a1020', (fine ? 0.055 : 0.15) * alpha);
+  for (let q = 1; q <= steps; q++) side(-1, 0.24 + (q / steps) * 0.86);
+  ctx.fillStyle = rgba('#fff3d6', (fine ? 0.045 : 0.11) * alpha);
+  for (let q = 1; q <= steps - 1; q++) side(1, 0.2 + (q / steps) * 0.55);
 }
 
 /** Half-width of the body at arc length s. */
@@ -957,27 +982,41 @@ export function drawCarcass(ctx: CanvasRenderingContext2D, l: Look, r: number, o
   const L = r * 2.4, W = r * 0.62;
   const ink = '#1a0e0a';
   // shadow and a dark stain where it has lain
-  ctx.fillStyle = rgba('#140a06', 0.28 * alpha);
-  ctx.beginPath(); ctx.ellipse(r * 0.1, r * 0.14, L * 0.6, W * 1.25, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = rgba('#140a06', 0.13 * alpha);
+  for (const k of [1, 0.88, 0.76]) { ctx.beginPath(); ctx.ellipse(r * 0.08, r * 0.1, L * 0.56 * k, W * 1.3 * k, 0, 0, TAU); ctx.fill(); }
   // the hide: shrinking back as it is torn away
   const hideK = 1 - decay * 0.75;
-  if (hideK > 0.05) {
-    ctx.fillStyle = rgba(hide, alpha);
-    ctx.strokeStyle = rgba(ink, 0.7 * alpha);
-    ctx.lineWidth = Math.max(0.6, r * 0.02);
+  const n = 72;
+  // a torn edge: slack folds with small rips between them
+  const torn = (kx: number, ky: number, rough: number) => {
     ctx.beginPath();
-    const n = 26;
-    for (let i = 0; i <= n; i++) {
-      const a = (i / n) * TAU;
-      const rag = 1 + 0.08 * Math.sin(a * 7 + seed) + 0.05 * Math.sin(a * 13 + seed * 2);
-      const x = Math.cos(a) * L * 0.42 * rag, y = Math.sin(a) * W * hideK * rag * (Math.cos(a) < -0.6 ? 0.6 : 1);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU, ca = Math.cos(a);
+      const rag = 1 + rough * (0.07 * Math.sin(a * 5 + seed) + 0.04 * Math.sin(a * 11 + seed * 2) + 0.022 * Math.sin(a * 23 + seed * 5));
+      const x = ca * L * kx * rag, y = Math.sin(a) * W * ky * rag * (0.8 + 0.2 * ca);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.closePath();
+  };
+  if (hideK > 0.05) {
+    // rounded over the ribcage: lit along the back, falling into shade at the flanks
+    const g = ctx.createLinearGradient(0, -W * hideK, 0, W * hideK);
+    g.addColorStop(0, rgba(mixHex(hide, ink, 0.55), alpha)); g.addColorStop(0.3, rgba(mixHex(hide, '#e8d8c0', 0.08), alpha));
+    g.addColorStop(0.7, rgba(hide, alpha)); g.addColorStop(1, rgba(mixHex(hide, ink, 0.65), alpha));
+    torn(0.42, hideK, 1);
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = rgba(ink, 0.6 * alpha); ctx.lineWidth = Math.max(0.6, r * 0.014); ctx.stroke();
+    // slack creases across the hide
+    ctx.strokeStyle = rgba(ink, 0.16 * alpha); ctx.lineWidth = Math.max(0.5, r * 0.012);
+    ctx.beginPath();
+    for (let i = 0; i < 9; i++) for (const sd of [-1, 1]) { const x = L * (-0.3 + i * 0.075), y0 = sd * W * hideK * 0.62; ctx.moveTo(x, y0); ctx.quadraticCurveTo(x - r * 0.05, sd * W * hideK * 0.76, x + r * 0.03 * Math.sin(i * 2 + seed), sd * W * hideK * 0.86); }
+    ctx.stroke();
   }
-  // the open wound: flesh, then bone
-  ctx.fillStyle = rgba(mixHex(flesh, '#3a1410', decay * 0.6), alpha);
-  ctx.beginPath(); ctx.ellipse(-r * 0.05, 0, L * (0.25 + decay * 0.1), W * (0.5 + decay * 0.25), 0, 0, TAU); ctx.fill();
+  // the open wound: flesh sunk into the dark of the body, then bone
+  const raw = mixHex(flesh, '#3a1410', decay * 0.6), deep = ctx.createRadialGradient(0, 0, 0, 0, 0, L * 0.34);
+  deep.addColorStop(0, rgba(mixHex(raw, '#140504', 0.72), alpha)); deep.addColorStop(0.7, rgba(mixHex(raw, '#140504', 0.35), alpha)); deep.addColorStop(1, rgba(raw, alpha));
+  torn(0.27 + decay * 0.1, 0.56 + decay * 0.22, 1.5);
+  ctx.fillStyle = deep; ctx.fill();
   // spine and ribs
   ctx.strokeStyle = rgba(bone, alpha);
   ctx.lineCap = 'round';

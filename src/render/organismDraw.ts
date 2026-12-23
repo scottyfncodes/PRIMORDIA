@@ -1,7 +1,7 @@
 import { mixHex, rgba, TAU } from '../engine/math';
 import type { Look } from './look';
 import { drawGlow } from './sprites';
-import { drawBroadleaf, drawCarcass, drawGrass, drawTetrapod, isTetrapod } from './tetrapod';
+import { drawBroadleaf, drawCarcass, drawGrass, drawTetrapod, isTetrapod, shadeVolume } from './tetrapod';
 
 export interface DrawOpts {
   seed: number;
@@ -1657,6 +1657,7 @@ function drawFishBody(ctx: CanvasRenderingContext2D, l: Look, r: number, o: Draw
   gr.addColorStop(1, rgba('#000000', 0.2 * alpha));
   ctx.fillStyle = gr;
   ctx.fillRect(-r * 4, -r * 4, r * 8, r * 8);
+  shadeVolume(ctx, SX, SY, SNX, SNY, SW, N, o.angle, alpha, (o.detail ?? 1) >= 0.9);
   ctx.restore();
   bodyPath();
   ctx.lineWidth = Math.max(0.7, r * 0.03);

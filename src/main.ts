@@ -19,6 +19,9 @@ const renderer = new Renderer(canvas);
 // adaptive quality: remember a lowered render resolution between sessions
 const QUALITY_KEY = 'primordia.maxDpr';
 try { const q = parseFloat(localStorage.getItem(QUALITY_KEY) || ''); if (q >= 1 && q <= 2) { renderer.maxDpr = q; renderer.resize(); } } catch { /* storage unavailable */ }
+// …and that the shader-painted world was too much for this device
+const FLAT_KEY = 'primordia.flat';
+try { if (localStorage.getItem(FLAT_KEY)) renderer.world.disable(); } catch { /* storage unavailable */ }
 let frameEma = 16, slowT = 0, perfWarmup = 3;
 function watchPerformance(rawDt: number) {
   if (document.hidden || game.state !== 'playing') { slowT = 0; return; }
@@ -27,7 +30,8 @@ function watchPerformance(rawDt: number) {
   slowT = frameEma > 24 ? slowT + rawDt : 0;
   if (slowT > 2.5) {
     slowT = 0; perfWarmup = 3; frameEma = 16;
-    if (renderer.degrade()) { try { localStorage.setItem(QUALITY_KEY, String(renderer.maxDpr)); } catch { /* ignore */ } }
+    const floor = renderer.maxDpr <= 1;
+    if (renderer.degrade()) { try { localStorage.setItem(QUALITY_KEY, String(renderer.maxDpr)); if (floor) localStorage.setItem(FLAT_KEY, '1'); } catch { /* ignore */ } }
   }
 }
 const audio = new Audio();

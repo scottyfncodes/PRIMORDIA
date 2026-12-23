@@ -12,6 +12,8 @@ import { drawMetamorph, emergeScale } from './metamorph';
 import { metaSwapFor } from '../game/game';
 import { fireStrength } from '../sim/environment';
 import { Terrain } from './terrain';
+import { World } from './world';
+import { drawBoulder, drawVent } from './stone';
 
 interface Snow { x: number; y: number; s: number; d: number; a: number }
 
@@ -26,6 +28,7 @@ export class Renderer {
   private snow: Snow[] = [];
   private bokeh: Snow[] = [];
   private vignette: HTMLCanvasElement | null = null;
+  private bloom = [document.createElement('canvas'), document.createElement('canvas')];
   private visible: Organism[] = [];
   private zw: Record<ZoneId, number> = { shallows: 0, drift: 0, thicket: 0, vents: 0, abyss: 0, land: 0 };
   hurtFlash = 0;
@@ -37,6 +40,8 @@ export class Renderer {
   depth = new DepthLife();
   /** dry land: ground, shoreline, plants and the weather over them */
   terrain = new Terrain();
+  /** the lit ground, sea floor and water beneath everything (WebGL2; the 2D painters stand in without it) */
+  world = new World();
   /** 0..1: the player's body is on dry ground (casts a shadow, loses its underwater glow) */
   private playerGround = 0;
   /** looping caustic light (12 frames, tinted once on load) */
@@ -53,6 +58,8 @@ export class Renderer {
   private morphT = 1;
   /** species being catalogued: a specimen reticle locks on */
   scans: { o: Organism; t: number; name: string; id: number }[] = [];
+  /** distance moved since the last puff of dust or water */
+  private stir = 0;
   /** ash and dust falling through the impact winter (screen space) */
   private ash: Snow[] = [];
   /** the bolide's bearing across the sky (chosen when the impact begins) */
@@ -85,7 +92,12 @@ export class Renderer {
 
   /** Step render resolution down one notch. Returns false if already at the floor. */
   degrade(): boolean {
-    if (this.maxDpr <= 1) return false;
+    if (this.maxDpr <= 1) {
+      // last resort: the flat 2D background
+      if (!this.world.ready) return false;
+      this.world.disable();
+      return true;
+    }
     this.maxDpr = this.maxDpr > 1.5 ? 1.5 : 1;
     this.depth.density = this.maxDpr > 1 ? 0.7 : 0.45;
     this.resize();
@@ -96,6 +108,7 @@ export class Renderer {
     const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
     const w = window.innerWidth, h = window.innerHeight;
     this.dpr = dpr; this.w = w; this.h = h;
+    this.world.quality = this.maxDpr > 1.5 ? Math.min(dpr, 1.25) : this.maxDpr > 1 ? 1 : 0.7;
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.canvas.style.width = w + 'px';
@@ -173,56 +186,64 @@ export class Renderer {
     const depthDark = clamp(cy / WORLD_H, 0, 1);
     const top = mixHex(near, '#000000', depthDark * 0.35);
     const bottom = mixHex(deep, '#000000', depthDark * 0.25);
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, top);
-    bg.addColorStop(1, bottom);
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
+    const lit = this.world.render(env, { w, h, cx: cx - sx / z, cy: cy - sy / z, z, time: this.time, light, era, near: top, deep: bottom, zones: this.zw, biome: env.land ? this.terrain.biome(era) : null });
+    if (lit) ctx.drawImage(this.world.canvas, 0, 0, w, h);
+    else {
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, top);
+      bg.addColorStop(1, bottom);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     // when the whole view is dry ground, everything underwater is painted over: don't draw it at all
     const dry = this.allLand(env, cx, cy, w / z / 2, h / z / 2);
+    // the drifting layers are screen-space: over lit ground they would float across the beach, so they thin out as a shore comes into view
+    const open = lit && env.land ? clamp(-this.terrain.shoreDist(env, cx, cy) * z / Math.max(w, h) * 2.4 - 0.9, 0, 1) : 1;
 
-    if (!dry) {
-      // soft cytoplasmic clouds (parallax)
-      ctx.globalCompositeOperation = 'lighter';
-      this.tile(this.nebulaA, cx * z * 0.05, cy * z * 0.05, (micro ? 0.14 : 0.34) + light * (micro ? 0.1 : 0.16), 1.4);
-      this.tile(this.nebulaB, cx * z * 0.12, cy * z * 0.12, (micro ? 0.1 : 0.24) + light * (micro ? 0.1 : 0.2), 1);
-      ctx.globalCompositeOperation = 'source-over';
-
-      // caustic light rippling through the water: strongest in the sunlit shallows
-      const causticA = (this.caustics ? 1 : 0) * Math.pow(Math.max(0, light - 0.2), 1.3) * (micro ? 0.22 : 0.3) * (env.isLand(cx, cy) ? 0 : 1);
-      if (causticA > 0.01) this.drawCaustics(ctx, w, h, cx * z * 0.35, cy * z * 0.35, causticA);
-
-      // sunlight shafts only once life is large enough to see the surface (Era IV+)
-      if (!micro && light > 0.15) {
+    if (!dry && open > 0.01) {
+      if (!lit) {
+        // soft cytoplasmic clouds (parallax)
         ctx.globalCompositeOperation = 'lighter';
-        const n = 5;
-        for (let i = 0; i < n; i++) {
-          const baseX = ((i / n) * w * 1.6 - (cx * z * 0.08) % (w * 1.6) + w * 1.6) % (w * 1.6) - w * 0.3;
-          const sway = Math.sin(this.time * 0.25 + i * 1.7) * 40;
-          const bw = 60 + (i % 3) * 50;
-          const a = (light - 0.15) * 0.16 * (0.6 + 0.4 * Math.sin(this.time * 0.4 + i * 2.1));
-          const g = ctx.createLinearGradient(0, 0, 0, h);
-          g.addColorStop(0, `rgba(190,255,240,${a})`);
-          g.addColorStop(1, 'rgba(190,255,240,0)');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.moveTo(baseX + sway, 0);
-          ctx.lineTo(baseX + sway + bw, 0);
-          ctx.lineTo(baseX + sway + bw * 2.2 + 120, h);
-          ctx.lineTo(baseX + sway + 120, h);
-          ctx.closePath();
-          ctx.fill();
-        }
+        this.tile(this.nebulaA, cx * z * 0.05, cy * z * 0.05, (micro ? 0.14 : 0.34) + light * (micro ? 0.1 : 0.16), 1.4);
+        this.tile(this.nebulaB, cx * z * 0.12, cy * z * 0.12, (micro ? 0.1 : 0.24) + light * (micro ? 0.1 : 0.2), 1);
         ctx.globalCompositeOperation = 'source-over';
+
+        // caustic light rippling through the water: strongest in the sunlit shallows
+        const causticA = (this.caustics ? 1 : 0) * Math.pow(Math.max(0, light - 0.2), 1.3) * (micro ? 0.22 : 0.3) * (env.isLand(cx, cy) ? 0 : 1);
+        if (causticA > 0.01) this.drawCaustics(ctx, w, h, cx * z * 0.35, cy * z * 0.35, causticA);
+
+        // sunlight shafts only once life is large enough to see the surface (Era IV+)
+        if (!micro && light > 0.15) {
+          ctx.globalCompositeOperation = 'lighter';
+          const n = 5;
+          for (let i = 0; i < n; i++) {
+            const baseX = ((i / n) * w * 1.6 - (cx * z * 0.08) % (w * 1.6) + w * 1.6) % (w * 1.6) - w * 0.3;
+            const sway = Math.sin(this.time * 0.25 + i * 1.7) * 40;
+            const bw = 60 + (i % 3) * 50;
+            const a = (light - 0.15) * 0.16 * (0.6 + 0.4 * Math.sin(this.time * 0.4 + i * 2.1));
+            const g = ctx.createLinearGradient(0, 0, 0, h);
+            g.addColorStop(0, `rgba(190,255,240,${a})`);
+            g.addColorStop(1, 'rgba(190,255,240,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.moveTo(baseX + sway, 0);
+            ctx.lineTo(baseX + sway + bw, 0);
+            ctx.lineTo(baseX + sway + bw * 2.2 + 120, h);
+            ctx.lineTo(baseX + sway + 120, h);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.globalCompositeOperation = 'source-over';
+        }
       }
 
       // the living soup: distant cells, molecules, debris, flow and Brownian motion
-      this.micro.drawBack(ctx, w, h, cx, cy, z, env, light, dt);
+      this.micro.drawBack(ctx, w, h, cx, cy, z, env, light, dt, lit, open);
       // 3D microorganisms in the depths (GITCRAFT MeshCraft renders)
       this.depth.setEra(era);
       ctx.globalCompositeOperation = 'lighter';
-      this.depth.draw(ctx, w, h, cx, cy, z, this.time, light, env.isLand(cx, cy) ? 0.12 : 1);
+      this.depth.draw(ctx, w, h, cx, cy, z, this.time, light, lit ? open : env.isLand(cx, cy) ? 0.12 : 1);
       ctx.globalCompositeOperation = 'source-over';
 
       // drifting marine snow for the larger eras
@@ -231,8 +252,8 @@ export class Renderer {
         for (const s of this.snow) {
           const px = mod(s.x * w * 1.2 - cx * z * s.d * 0.4 + this.time * 6 * s.d, w * 1.2) - w * 0.1;
           const py = mod(s.y * h * 1.2 - cy * z * s.d * 0.4 - this.time * 3 * s.d, h * 1.2) - h * 0.1;
-          ctx.globalAlpha = s.a * (0.5 + light * 0.5);
-          ctx.fillRect(px, py, s.s * s.d * 1.6, s.s * s.d * 1.6);
+          ctx.globalAlpha = s.a * (0.5 + light * 0.5) * open;
+          ctx.beginPath(); ctx.arc(px, py, s.s * s.d * 0.9, 0, TAU); ctx.fill();
         }
         ctx.globalAlpha = 1;
       }
@@ -252,13 +273,25 @@ export class Renderer {
       const sway = Math.sin(t * 0.6 + s.seed) * 0.15;
       const a = s.angle + sway;
       const ex = s.x + Math.cos(a) * s.len, ey = s.y + Math.sin(a) * s.len;
+      if (env.land && (env.isLand(s.x, s.y) || env.isLand(ex, ey) || env.isLand((s.x + ex) / 2, (s.y + ey) / 2))) continue; // the growing land has buried it
       const mx = (s.x + ex) / 2 + Math.cos(a + Math.PI / 2) * s.len * 0.3 * s.bend, my = (s.y + ey) / 2 + Math.sin(a + Math.PI / 2) * s.len * 0.3 * s.bend;
-      ctx.strokeStyle = micro ? 'rgba(80,200,150,0.11)' : 'rgba(80,190,140,0.18)';
-      ctx.lineWidth = s.w * (micro ? 4 : 2.2);
-      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.quadraticCurveTo(mx, my, ex, ey); ctx.stroke();
-      ctx.strokeStyle = 'rgba(150,255,200,0.16)';
-      ctx.lineWidth = s.w * 0.6;
-      ctx.stroke();
+      // a rope of slime: a soft sheath thinning toward its ends, and fibres that twist round each other and fray
+      const nx = Math.cos(a + Math.PI / 2), ny = Math.sin(a + Math.PI / 2);
+      const wide = s.w * (micro ? 4 : 2.6);
+      ctx.strokeStyle = micro ? 'rgba(80,200,150,0.05)' : 'rgba(80,190,140,0.075)';
+      for (let q = 0; q < 3; q++) {
+        const cut = q * 0.06, k = 1 - q * 0.28;
+        ctx.lineWidth = wide * k;
+        ctx.beginPath(); ctx.moveTo(s.x + (ex - s.x) * cut, s.y + (ey - s.y) * cut); ctx.quadraticCurveTo(mx, my, ex + (s.x - ex) * cut, ey + (s.y - ey) * cut); ctx.stroke();
+      }
+      for (let q = 0; q < 4; q++) {
+        const o1 = Math.sin(q * 2.1 + s.seed) * wide * 0.42, o2 = Math.cos(q * 1.7 + s.seed * 2) * wide * 0.6, fray = (q - 1.5) * wide * 0.55;
+        ctx.strokeStyle = q === 0 ? 'rgba(170,255,214,0.24)' : 'rgba(130,235,185,0.13)';
+        ctx.lineWidth = s.w * (q === 0 ? 0.5 : 0.26);
+        ctx.beginPath(); ctx.moveTo(s.x + nx * fray, s.y + ny * fray);
+        ctx.bezierCurveTo(s.x + (mx - s.x) * 0.66 + nx * o1, s.y + (my - s.y) * 0.66 + ny * o1, ex + (mx - ex) * 0.66 + nx * o2, ey + (my - ey) * 0.66 + ny * o2, ex - nx * fray, ey - ny * fray);
+        ctx.stroke();
+      }
       if (micro && s.w * z > 0.8) {
         // bacteria anchored along the strand, gently twitching
         const nb = Math.min(12, Math.floor(s.len / (s.w * 5)));
@@ -281,50 +314,13 @@ export class Renderer {
     for (const v of env.vents) {
       if (v.x + v.r * 4 < minX || v.x - v.r * 4 > maxX || v.y + v.r * 4 < minY || v.y - v.r * 4 > maxY) continue;
       if (env.land && env.isLand(v.x, v.y)) continue;
-      const pulse = 0.7 + 0.3 * Math.sin(t * 2 + v.phase);
-      ctx.globalCompositeOperation = 'lighter';
-      drawGlow(ctx, '#ff6a2a', v.x, v.y, v.r * 3.2, 0.35 * pulse);
-      drawGlow(ctx, '#ffd27a', v.x, v.y, v.r * 1.1, 0.55 * pulse);
-      ctx.globalCompositeOperation = 'source-over';
-      // heat shimmer: convection rings rising off the mouth
-      for (let q = 0; q < 3; q++) {
-        const k = (t * 0.35 + q / 3 + v.phase) % 1;
-        ctx.strokeStyle = `rgba(255,190,120,${0.18 * (1 - k)})`;
-        ctx.lineWidth = v.r * 0.04;
-        ctx.beginPath(); ctx.ellipse(v.x, v.y - k * v.r * 2.4, v.r * (0.5 + k * 1.2), v.r * (0.25 + k * 0.5), 0, 0, TAU); ctx.stroke();
-      }
-      ctx.fillStyle = '#1a0a08';
-      ctx.beginPath();
-      for (let i = 0; i < 9; i++) {
-        const a = (i / 9) * TAU;
-        const rr = v.r * (0.55 + 0.15 * Math.sin(i * 2.7 + v.phase));
-        if (i === 0) ctx.moveTo(v.x + Math.cos(a) * rr, v.y + Math.sin(a) * rr); else ctx.lineTo(v.x + Math.cos(a) * rr, v.y + Math.sin(a) * rr);
-      }
-      ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = `rgba(255,150,60,${0.6 * pulse})`;
-      ctx.lineWidth = v.r * 0.06;
-      ctx.stroke();
-      if (micro) {
-        // mineral crystals precipitating on the chimney rim
-        ctx.fillStyle = `rgba(255,220,150,${0.55 * pulse})`;
-        ctx.beginPath();
-        for (let i = 0; i < 11; i++) {
-          const a = (i / 11) * TAU + v.phase;
-          const rr = v.r * (0.62 + 0.12 * Math.sin(i * 2.7 + v.phase));
-          const cl = v.r * (0.16 + 0.1 * ((i * 7) % 3) / 2);
-          const bx = v.x + Math.cos(a) * rr, by = v.y + Math.sin(a) * rr;
-          ctx.moveTo(bx + Math.cos(a - 0.25) * cl * 0.3, by + Math.sin(a - 0.25) * cl * 0.3);
-          ctx.lineTo(bx + Math.cos(a) * cl, by + Math.sin(a) * cl);
-          ctx.lineTo(bx + Math.cos(a + 0.25) * cl * 0.3, by + Math.sin(a + 0.25) * cl * 0.3);
-        }
-        ctx.fill();
-      }
+      drawVent(ctx, v, t, micro);
       // rising shimmer
-      if (Math.random() < dt * 8) this.fx.bubbles(v.x + rand(-v.r, v.r) * 0.4, v.y, 1, v.r * 0.4);
+      if (Math.random() < dt * 8) this.fx.bubbles(v.x + rand(-v.r, v.r) * 0.3, v.y + rand(-v.r, v.r) * 0.3, 1, v.r * 0.22);
     }
 
     // dry land (Era VI+)
-    if (env.land) this.terrain.drawGround(ctx, env, era, minX, minY, maxX, maxY);
+    if (env.land) this.terrain.drawGround(ctx, env, era, minX, minY, maxX, maxY, lit);
     if (env.fires.length) this.drawFires(ctx, env, minX, minY, maxX, maxY, false);
 
     // the edge of the charted world: the view dims and falls away
@@ -349,30 +345,7 @@ export class Renderer {
     for (const r of env.rocks) {
       if (r.x + r.r < minX || r.x - r.r > maxX || r.y + r.r < minY || r.y - r.r > maxY) continue;
       if (micro) { this.drawMineral(r.x, r.y, r.r, r.seed, game.env.zoneAt(r.x, r.y)); continue; }
-      const g = ctx.createRadialGradient(r.x - r.r * 0.35, r.y - r.r * 0.45, r.r * 0.1, r.x, r.y, r.r * 1.05);
-      const dry = env.land && env.isLand(r.x, r.y);
-      g.addColorStop(0, dry ? 'rgba(170,165,150,0.98)' : 'rgba(70,110,120,0.95)');
-      g.addColorStop(0.55, dry ? 'rgba(105,98,84,0.98)' : 'rgba(22,42,52,0.97)');
-      g.addColorStop(1, dry ? 'rgba(58,52,44,0.98)' : 'rgba(6,14,20,0.98)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      const n = 14;
-      for (let i = 0; i <= n; i++) {
-        const a = (i / n) * TAU;
-        const rr = r.r * (0.92 + 0.08 * Math.sin(a * 3 + r.seed) + 0.04 * Math.sin(a * 7 + r.seed * 2));
-        const px = r.x + Math.cos(a) * rr, py = r.y + Math.sin(a) * rr;
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = 'rgba(160,230,220,0.18)';
-      ctx.lineWidth = r.r * 0.03;
-      ctx.stroke();
-      // lichen speckles
-      ctx.fillStyle = 'rgba(120,255,200,0.16)';
-      for (let i = 0; i < 6; i++) {
-        const a = r.seed + i * 1.3, d = r.r * (0.3 + (i * 0.13) % 0.5);
-        ctx.beginPath(); ctx.arc(r.x + Math.cos(a) * d, r.y + Math.sin(a) * d, r.r * 0.05, 0, TAU); ctx.fill();
-      }
+      drawBoulder(ctx, r, era, !!env.land && env.isLand(r.x, r.y));
     }
 
     // chemical reactions blooming in the water
@@ -454,6 +427,13 @@ export class Renderer {
     }
     vis.sort((a, b) => a.r - b.r);
     const p = game.player;
+    // swimmers throw a soft shadow on the sea floor far below, which is what lifts them off it
+    if (lit && !micro) {
+      const sh = clamp(light * 0.5, 0, 0.42);
+      const drop = (x: number, y: number, r: number) => { if (!env.land || !env.isLand(x, y)) drawGlow(ctx, '#00090d', x + r * 1.1, y + r * 1.5, r * 1.75, sh); };
+      for (const o of vis) if (o.r * z > 6 && o.dyingT < 0) drop(o.x, o.y, o.r);
+      if (p.alive && game.state !== 'title') drop(p.x, p.y, p.r);
+    }
     for (const o of vis) {
       const dying = o.dyingT >= 0;
       // eaten cells are drawn into the eater; killed cells burst and decompose in place
@@ -535,11 +515,21 @@ export class Renderer {
           if (game.isThreat(o)) {
             const hunting = o.targetIsPlayer && o.mode === 'hunt';
             const pulse = 0.5 + 0.5 * Math.sin(this.time * (hunting ? 9 : 4));
-            ctx.strokeStyle = `rgba(255,70,90,${(hunting ? 0.55 : 0.22) + pulse * 0.25 + o.windupT * 1.2})`;
-            ctx.lineWidth = Math.max(1.5 / z, o.r * 0.06);
-            ctx.setLineDash([o.r * 0.35, o.r * 0.2]);
-            ctx.beginPath(); ctx.arc(o.x, o.y, o.r * 1.45 + pulse * o.r * 0.08, this.time * 0.8, this.time * 0.8 + TAU); ctx.stroke();
-            ctx.setLineDash([]);
+            const al = Math.min(1, (hunting ? 0.55 : 0.2) + pulse * 0.25 + o.windupT * 1.2), R = o.r * (1.45 + pulse * 0.06);
+            // a halo of three closing brackets, the red deepening as it commits to the chase
+            const hg = ctx.createRadialGradient(o.x, o.y, R * 0.72, o.x, o.y, R * 1.22);
+            hg.addColorStop(0, 'rgba(255,50,76,0)'); hg.addColorStop(0.55, `rgba(255,50,76,${al * 0.26})`); hg.addColorStop(1, 'rgba(255,50,76,0)');
+            ctx.fillStyle = hg;
+            ctx.beginPath(); ctx.arc(o.x, o.y, R * 1.22, 0, TAU); ctx.fill();
+            ctx.strokeStyle = `rgba(255,92,108,${al})`;
+            ctx.lineWidth = clamp(o.r * 0.035, 1.6 / z, 3 / z);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            for (let q = 0; q < 3; q++) {
+              const a0 = this.time * (hunting ? 1.1 : 0.5) + q * (TAU / 3), half = hunting ? 0.72 : 0.5;
+              ctx.moveTo(o.x + Math.cos(a0 - half) * R, o.y + Math.sin(a0 - half) * R); ctx.arc(o.x, o.y, R, a0 - half, a0 + half);
+            }
+            ctx.stroke();
           } else if (game.canEat(o) === 'ok' && dd < p.r * 6 + o.r) {
             ctx.strokeStyle = 'rgba(170,255,230,0.28)';
             ctx.lineWidth = Math.max(1 / z, o.r * 0.05);
@@ -579,6 +569,8 @@ export class Renderer {
     // Era VIII, late: something new and bright in the sky, a little larger every night
     if (era === 8 && game.state !== 'metamorph' && game.player.growthFrac > 0.55) this.drawBolide(ctx, w, h, (game.player.growthFrac - 0.55) / 0.45, false);
     if (game.state === 'metamorph' && game.metaEra === 9) this.drawImpactSky(ctx, w, h, game.metaT);
+
+    if (lit && this.maxDpr > 1) this.drawBloom(ctx, w, h, micro ? 0.32 : 0.26 * (1 - this.terrain.landK) + 0.08);
 
     // darkness of the abyss: visibility shrinks around the player
     const dark = game.state === 'title' ? 0 : clamp(env.darkness(p.x, p.y) - p.stats.vision * 0.6, 0, 0.95);
@@ -663,6 +655,14 @@ export class Renderer {
     this.playerGround = damp(this.playerGround, p.onLand ? 1 : 0, 6, dt);
     const spd = clamp(Math.hypot(p.vx, p.vy) / (p.maxSpeed || 1), 0, 1.6);
     const deadK = p.alive ? 1 : 0;
+    // what the body stirs up: dust under the feet, a wake where it swims
+    this.stir += dt * spd * (p.onLand ? 5 : 3.2);
+    if (this.stir > 1 && p.alive && game.state === 'playing') {
+      this.stir = 0;
+      const bx = p.x - Math.cos(p.angle) * p.r * 0.9, by = p.y - Math.sin(p.angle) * p.r * 0.9;
+      if (p.onLand) this.fx.puff(bx, by, p.r * 0.34, p.eraIndex === 9 ? '#9c948a' : '#cbb68c', 0.2);
+      else if (p.eraIndex > 3) this.fx.puff(bx, by, p.r * 0.42, '#d8fffa', 0.12);
+    }
     // trailing stinging tentacles
     if (p.stats.tentacles && p.trail.length > 4) {
       ctx.lineCap = 'round';
@@ -748,7 +748,7 @@ export class Renderer {
       harden: p.hardenT > 0 ? 0.6 + 0.4 * Math.sin(t * 12) : 0, pulse: Math.max(p.eatPulse, p.growPulse), detail: 1, ground: this.playerGround,
     });
     // subtle self-highlight ring so the player is always findable
-    ctx.strokeStyle = 'rgba(230,255,250,0.10)';
+    ctx.strokeStyle = 'rgba(230,255,250,0.07)';
     ctx.lineWidth = 1.2 / z;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.9, 0, TAU); ctx.stroke();
   }
@@ -902,13 +902,13 @@ export class Renderer {
   /** The impact winter over the whole view: a brown-grey grade and ash falling through it. */
   private drawWinter(ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, z: number, winter: number) {
     ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = mixHex('#ffffff', '#a8968a', Math.min(1, winter));
+    ctx.fillStyle = mixHex('#ffffff', '#d2c2b4', Math.min(1, winter));
     ctx.fillRect(0, 0, w, h);
     ctx.globalCompositeOperation = 'source-over';
     // a low, hazy sky: thicker toward the top of the view
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, `rgba(84,70,62,${0.24 * winter})`);
-    g.addColorStop(1, `rgba(84,70,62,${0.04 * winter})`);
+    g.addColorStop(0, `rgba(150,92,62,${0.3 * winter})`);
+    g.addColorStop(1, `rgba(96,84,80,${0.1 * winter})`);
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     // ash
     ctx.fillStyle = '#d8d0c8';
@@ -916,7 +916,7 @@ export class Renderer {
       const px = mod(s.x * w * 1.3 - cx * z * s.d * 0.4 + this.time * 14 * s.d + Math.sin(this.time * 0.6 + s.y * 9) * 10, w * 1.3) - w * 0.15;
       const py = mod(s.y * h * 1.3 - cy * z * s.d * 0.4 + this.time * 20 * s.d, h * 1.3) - h * 0.15;
       ctx.globalAlpha = s.a * winter;
-      ctx.fillRect(px, py, s.s * s.d * 1.4, s.s * s.d * 1.4);
+      ctx.beginPath(); ctx.arc(px, py, s.s * s.d * 0.8, 0, TAU); ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
@@ -1053,6 +1053,27 @@ export class Renderer {
       if (Math.abs(lx - cx) < hw + lr * 1.3 && Math.abs(ly - cy) < hh + lr * 1.3) return false;
     }
     return true;
+  }
+
+  /**
+   * Bloom: the frame shrunk to a sixth and a twenty-fourth, squared so only the bright parts survive, and added back.
+   * Three small copies a frame, no filters (iPhone Safari has none on canvas).
+   */
+  private drawBloom(ctx: CanvasRenderingContext2D, w: number, h: number, k: number) {
+    const [a, b] = this.bloom;
+    const aw = Math.max(1, Math.round(w / 6)), ah = Math.max(1, Math.round(h / 6)), bw = Math.max(1, Math.round(w / 24)), bh = Math.max(1, Math.round(h / 24));
+    if (a.width !== aw || a.height !== ah) { a.width = aw; a.height = ah; b.width = bw; b.height = bh; }
+    const ga = a.getContext('2d')!, gb = b.getContext('2d')!;
+    ga.globalCompositeOperation = 'copy'; ga.drawImage(this.canvas, 0, 0, aw, ah);
+    ga.globalCompositeOperation = 'multiply'; ga.drawImage(a, 0, 0);
+    gb.globalCompositeOperation = 'copy'; gb.drawImage(a, 0, 0, bw, bh);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingQuality = 'high';
+    ctx.globalAlpha = k * 0.55; ctx.drawImage(a, 0, 0, w, h);
+    ctx.globalAlpha = k; ctx.drawImage(b, 0, 0, w, h);
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingQuality = 'low';
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   private drawCaustics(ctx: CanvasRenderingContext2D, w: number, h: number, ox: number, oy: number, alpha: number) {

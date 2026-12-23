@@ -5,6 +5,7 @@ import { ARCHETYPE_INFO, ERAS, FORMS, FORM_BY_ID, FORM_GIFTS, MAX_PLAYABLE_ERA, 
 import { buildPlayerLook, type Player } from '../game/player';
 import { SPECIES, SPECIES_BY_ID, type SpeciesDef } from '../sim/species';
 import { zoneInfo, ZONES, type ZoneId } from '../sim/environment';
+import { HeroCell } from './heroCell';
 import { PreviewCanvas, previewScale, staticPreview } from './preview';
 import { behaviour, characteristics, cladeOf, habitat, relations, specimenNo } from '../game/codex';
 import type { Audio } from '../engine/audio';
@@ -81,7 +82,7 @@ export class UI {
   private zoneLabel = $('zone-label');
   private abilityBtns = new Map<AbilityId, HTMLButtonElement>();
   private abilityKey = '';
-  private previews: PreviewCanvas[] = [];
+  private previews: (PreviewCanvas | HeroCell)[] = [];
   private toastPreviews: PreviewCanvas[] = [];
   private scaleEl = $('scalebar');
   private eraCard = $('era-card');
@@ -262,7 +263,7 @@ export class UI {
   /** A new species: a specimen card with the living organism inside. */
   private specimenToast(sp: SpeciesDef, dna: number) {
     const t = h('div', 'toast specimen');
-    t.innerHTML = `<div class="sp-art"></div><div class="sp-txt"><div class="t-k">New species catalogued${dna ? ` · <b>+${dna} DNA</b>` : ''}</div><div class="t-t">${sp.name}</div><div class="t-l">${sp.latin} · No. ${specimenNo(sp)}</div></div>`;
+    t.innerHTML = `<div class="sp-art"></div><div class="sp-txt"><div class="t-k">New species${dna ? ` · <b>+${dna} DNA</b>` : ''}</div><div class="t-t">${sp.name}</div><div class="t-l">${sp.latin} · No. ${specimenNo(sp)}</div></div>`;
     const pc = new PreviewCanvas(sp.look, 'sp-canvas', previewScale(sp.look) * 0.85);
     t.querySelector('.sp-art')!.appendChild(pc.canvas);
     this.toastPreviews.push(pc);
@@ -346,21 +347,21 @@ export class UI {
     const el = h('div', 'title-screen');
     el.innerHTML = `
       <div class="title-wrap">
-        <div class="logo-cell"></div>
-        <h1 class="logo">PRIMORDIA</h1>
-        <p class="tagline">Begin as a single cell. Become whatever survives.</p>
-        <div class="loop-line"><span>${icon('energy')}Eat</span><i></i><span>${icon('growth')}Grow</span><i></i><span>${icon('dna')}Evolve</span><i></i><span>${icon('integrity')}Survive</span></div>
-        ${saved ? `<div class="continue-card"><div class="cc-art"></div><div class="cc-body"><div class="ev-k">Saved life</div><div class="cc-name">${savedForm}</div><div class="cc-meta">Era ${ERAS[saved.player.eraIndex - 1].numeral} · ${fmtTime(saved.run.time)} alive · ${Object.values(saved.player.traits).reduce((a, b) => a + b, 0)} mutations</div></div></div>
+        <div class="title-hero">
+          <div class="logo-cell"><div class="reticle"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="98" pathLength="360" stroke-width="2.6" stroke-dasharray=".35 2.65"/><circle cx="100" cy="100" r="96.6" pathLength="360" stroke-width="5.4" stroke-dasharray=".5 29.5"/></svg></div></div>
+          <h1 class="logo">PRIMORDIA</h1>
+          <p class="tagline">Begin as a single cell. Become whatever survives.</p>
+        </div>
+        <div class="title-actions">
+        ${saved ? `<div class="continue-card"><div class="cc-art"></div><div class="cc-body"><div class="cc-name">${savedForm}</div><div class="cc-meta">Era ${ERAS[saved.player.eraIndex - 1].numeral} · ${fmtTime(saved.run.time)} alive · ${Object.values(saved.player.traits).reduce((a, b) => a + b, 0)} mutations</div></div></div>
         <button class="btn primary" id="t-continue">Continue</button>` : ''}
         <button class="btn ${saved ? 'ghost' : 'primary'}" id="t-start">${d.records.runs ? 'Begin a New Life' : 'Begin Life'}</button>
-        <div class="row">
-          <button class="btn ghost" id="t-codex">Codex</button>
-          <button class="btn ghost" id="t-settings">Settings</button>
-        </div>
+        <div class="title-links"><button id="t-codex">Codex</button><button id="t-settings">Settings</button></div>
         ${d.records.runs ? `<div class="title-stats"><span>Lives <b>${d.records.runs}</b></span><span>Best <b>${fmtTime(d.records.bestTime)}</b></span><span>Furthest <b>Era ${ERAS[d.maxEra - 1].numeral}</b></span></div>` : ''}
+        </div>
       </div>`;
     this.open('title', el);
-    const pc = new PreviewCanvas(buildPlayerLook({}, 1, formFor(1, 'opportunist')), 'logo-canvas', 0.3);
+    const pc = new HeroCell('logo-canvas');
     el.querySelector('.logo-cell')!.appendChild(pc.canvas);
     this.previews.push(pc);
     if (saved) {
@@ -440,7 +441,7 @@ export class UI {
       <div class="panel">
         <h2>Paused</h2>
         <div class="pause-org"></div>
-        <div class="pause-name">${p.form.name} <span class="muted">· Era ${p.era.numeral} · ${ARCHETYPE_INFO[p.archetype].name}</span></div>
+        <div class="pause-name">${p.form.name} <span class="muted">Era ${p.era.numeral} · ${ARCHETYPE_INFO[p.archetype].name}</span></div>
         <h3>This lineage</h3>
         <div class="pause-ribbon"></div>
         <div class="chips">${traits}</div>
@@ -480,7 +481,7 @@ export class UI {
       <div class="evolve-head">
         <div class="ev-k">${first ? 'Your first mutation' : 'Evolution'}</div>
         <h2>Choose an adaptation</h2>
-        <div class="ev-dna"><span class="helix-ic"></span><b>${p.dna}</b> DNA available</div>
+        <div class="ev-dna"><span class="helix-ic"></span><b>${p.dna}</b> DNA</div>
       </div>
       <div class="offers scroll"></div>
       <div class="evolve-foot">
@@ -502,7 +503,8 @@ export class UI {
           <div class="o-bio">${o.trait.bio}</div>
           <ul class="o-pros">${lv.pros.map((x) => `<li>${x}</li>`).join('')}</ul>
           <ul class="o-cons">${lv.cons.map((x) => `<li>${x}</li>`).join('')}</ul>
-          <div class="o-cost ${afford ? '' : 'short'}"><span class="helix-ic"></span>${o.cost} DNA${afford ? '' : ` · need ${o.cost - p.dna} more`}</div>
+          ${afford ? '' : `<div class="o-need">${o.cost - p.dna} more DNA needed</div>`}
+          <div class="o-cost ${afford ? '' : 'short'}" aria-label="Costs ${o.cost} DNA"><span class="helix-ic"></span>${o.cost}</div>
         </div>`;
       const pc = new PreviewCanvas(look, 'o-canvas', 0.27);
       card.querySelector('.o-art')!.appendChild(pc.canvas);
@@ -553,7 +555,7 @@ export class UI {
           <p class="br-desc">${form.desc}</p>
           <div class="br-gift"><b>${gift.name}</b>${gift.lines.map((x) => `<span>${x}</span>`).join('')}</div>
         </div>`;
-      const pc = new PreviewCanvas(buildPlayerLook(p.traits, p.eraIndex + 1, form), 'leap-canvas', 0.3);
+      const pc = new PreviewCanvas(buildPlayerLook(p.traits, p.eraIndex + 1, form), 'leap-canvas', 0.25);
       card.querySelector('.br-art')!.appendChild(pc.canvas);
       this.previews.push(pc);
       card.addEventListener('click', () => {
@@ -577,11 +579,11 @@ export class UI {
     const disc = r.discoveries.length ? r.discoveries.map((d) => `<span class="chip gold">${d}</span>`).join('') : '<span class="muted">Nothing new this time</span>';
     const ms = r.milestones.filter((m) => MILESTONES[m]).map((m) => `<span class="chip">${MILESTONES[m].name}</span>`).join('') || '<span class="muted">—</span>';
     el.innerHTML = `
-      <div class="panel wide scroll">
+      <div class="panel wide"><div class="death-scroll scroll">
         <div class="ev-k">Life ended</div>
         <h2>${r.causeDetail}</h2>
         <div class="death-org"></div>
-        <div class="pause-name">${p.form.name} <span class="muted">· Era ${p.era.numeral} · ${ARCHETYPE_INFO[p.archetype].name}</span></div>
+        <div class="pause-name">${p.form.name} <span class="muted">Era ${p.era.numeral} · ${ARCHETYPE_INFO[p.archetype].name}</span></div>
         <div class="stat-grid">
           <div><small>Survived</small><b>${fmtTime(r.time)}</b>${best.time ? '<em>New best</em>' : ''}</div>
           <div><small>Organisms eaten</small><b>${r.eaten}</b>${best.eaten ? '<em>New best</em>' : ''}</div>
@@ -593,12 +595,13 @@ export class UI {
         <h3>New discoveries</h3><div class="chips">${disc}</div>
         <h3>Milestones</h3><div class="chips">${ms}</div>
         <p class="muted tip">${this.deathTip(r.cause)}</p>
+        </div><div class="death-foot">
         <button class="btn primary" id="d-again">Evolve Again</button>
         <div class="row">
           <button class="btn ghost" id="d-codex">Codex</button>
           <button class="btn ghost" id="d-title">Title</button>
         </div>
-      </div>`;
+      </div></div>`;
     this.open('death', el);
     const pc = new PreviewCanvas(p.look, 'pause-canvas', 0.26);
     el.querySelector('.death-org')!.appendChild(pc.canvas);

@@ -137,6 +137,7 @@ export class Renderer {
 
   updateCamera(game: Game, dt: number) {
     const p = game.player;
+    if (game.state === 'descent') { this.followDescent(game); return; }
     let targetZoom = this.bodyZoom(game) * (1 - game.danger * 0.08);
     // metamorphosis: the camera leans in on the cyst, then eases back as the new body unfolds
     if (game.state === 'metamorph') {
@@ -150,6 +151,36 @@ export class Renderer {
     this.cam.x = damp(this.cam.x, tx, 4.5, dt);
     this.cam.y = damp(this.cam.y, ty, 4.5, dt);
     this.cam.shake = Math.max(0, this.cam.shake - dt * 2.5);
+  }
+
+  /** Falling back through the lineage: the camera holds each body dead centre and flies into it. */
+  private followDescent(game: Game) {
+    const p = game.player, d = game.descent!;
+    // without the flight (reduced motion) bodies simply give way to one another
+    this.cam.zoom = this.bodyZoom(game) * (this.still.matches ? (d.last ? 1.9 : d.i || d.full ? 2.1 : 1) : d.zoom);
+    // home: the cell makes room for the summary beside or below it
+    const k = d.aside;
+    this.cam.x = p.x + (this.sideSheet ? this.w * 0.24 * k / this.cam.zoom : 0);
+    this.cam.y = p.y + (this.sideSheet ? 0 : this.h * 0.27 * k / this.cam.zoom);
+    this.cam.shake = 0;
+  }
+  /** Wide screens put the summary at the side, tall ones underneath. */
+  private get sideSheet() { return this.w > this.h; }
+  private still = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  /** The inside of a body closing over the view, then opening onto the one within it. */
+  private drawPassage(ctx: CanvasRenderingContext2D, w: number, h: number, inside: number, entering: boolean, color: string) {
+    if (inside <= 0) return;
+    const R = Math.hypot(w, h) / 2, deep = mixHex(color, '#01090e', 0.45);
+    if (entering || inside >= 1) {
+      ctx.globalAlpha = inside; ctx.fillStyle = deep; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
+      return;
+    }
+    // opening: a hole in the middle widens until the wall of the body has passed the edges of the view
+    const hole = (1 - inside) * R * 1.25;
+    const g = ctx.createRadialGradient(w / 2, h / 2, Math.max(0, hole - R * 0.55), w / 2, h / 2, hole + R * 0.12);
+    g.addColorStop(0, rgba(deep, inside * inside * 0.7)); g.addColorStop(0.8, rgba(deep, 0.35 + inside * 0.6)); g.addColorStop(0.9, rgba(mixHex(color, '#ffffff', 0.35), 0.55 * inside + 0.15)); g.addColorStop(1, rgba(deep, 1));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
   }
 
   /** Zoom that frames the player's body; slender animal bodies get a closer camera. */
@@ -495,7 +526,7 @@ export class Renderer {
       else { this.bodyScale = emergeScale(game.metaT, game.metaEra); this.drawPlayer(game, t, dt); this.bodyScale = 1; drawMetamorph(ctx, p, game.metaEra, game.metaT, this.metaOld, t, z); }
     } else {
       this.metaOld = null;
-      if (game.state !== 'title' && (p.alive || game.state === 'dead')) this.drawPlayer(game, t, dt);
+      if (game.state !== 'title' && (p.alive || game.state === 'dead' || game.state === 'descent')) this.drawPlayer(game, t, dt);
     }
 
     // crowns of the tall plants pass over everything that walks
@@ -507,7 +538,7 @@ export class Renderer {
     if (env.fires.length) this.drawFires(ctx, env, minX, minY, maxX, maxY, true);
 
     // indicators: hunting threat halo / edible hint (above the canopy, so a hunter is never hidden)
-    if (p.alive && game.state !== 'title') {
+    if (p.alive && game.state !== 'title' && game.state !== 'descent') {
       for (const o of vis) {
         if (o.dyingT >= 0) continue;
         const dd = Math.hypot(o.x - p.x, o.y - p.y);
@@ -567,13 +598,13 @@ export class Renderer {
     // the impact winter: the light goes brown and grey, and ash falls
     if (env.winter > 0.01) this.drawWinter(ctx, w, h, cx, cy, z, env.winter);
     // Era VIII, late: something new and bright in the sky, a little larger every night
-    if (era === 8 && game.state !== 'metamorph' && game.player.growthFrac > 0.55) this.drawBolide(ctx, w, h, (game.player.growthFrac - 0.55) / 0.45, false);
+    if (era === 8 && game.state !== 'metamorph' && game.state !== 'descent' && game.player.growthFrac > 0.55) this.drawBolide(ctx, w, h, (game.player.growthFrac - 0.55) / 0.45, false);
     if (game.state === 'metamorph' && game.metaEra === 9) this.drawImpactSky(ctx, w, h, game.metaT);
 
     if (lit && this.maxDpr > 1) this.drawBloom(ctx, w, h, micro ? 0.32 : 0.26 * (1 - this.terrain.landK) + 0.08);
 
     // darkness of the abyss: visibility shrinks around the player
-    const dark = game.state === 'title' ? 0 : clamp(env.darkness(p.x, p.y) - p.stats.vision * 0.6, 0, 0.95);
+    const dark = game.state === 'title' || game.state === 'descent' ? 0 : clamp(env.darkness(p.x, p.y) - p.stats.vision * 0.6, 0, 0.95);
     if (dark > 0.03) {
       const psx = w / 2 + (p.x - cx) * z, psy = h / 2 + (p.y - cy) * z;
       const vis0 = p.r * z * (2.5 + p.stats.vision * 6 + (p.stats.lure ? 3 : 0));
@@ -614,6 +645,7 @@ export class Renderer {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
     }
+    if (game.descent) this.drawPassage(ctx, w, h, game.descent.inside, game.descent.k > 0.5 && !game.descent.last, game.descent.i && game.descent.k < 0.5 || game.descent.last ? game.descent.tint : p.look.inner);
     // evolution flash
     if (this.evolveFlash > 0) {
       this.evolveFlash = Math.max(0, this.evolveFlash - dt * 1.2);
@@ -622,7 +654,7 @@ export class Renderer {
     }
 
     // sensory indicators at the screen edge
-    if (p.stats.sense > 0 && p.alive && game.state !== 'title') {
+    if (p.stats.sense > 0 && p.alive && game.state !== 'title' && game.state !== 'descent') {
       const psx = w / 2 + (p.x - cx) * z, psy = h / 2 + (p.y - cy) * z;
       const pad = 34;
       const drawArrow = (wx: number, wy: number, color: string, strength: number) => {
@@ -760,7 +792,7 @@ export class Renderer {
   private displayLook(game: Game, dt: number): Look {
     const p = game.player;
     // a metamorphosis shows the new body directly: the cyst already told the story of the change
-    if (game.state === 'metamorph') { this.shownLook = p.look; this.morphT = 1; return p.look; }
+    if (game.state === 'metamorph' || (game.state === 'descent' && game.descent!.i > 0)) { this.shownLook = p.look; this.morphT = 1; return p.look; }
     if (this.shownLook !== p.look) {
       const prev = this.shownLook;
       // only morph while living (not on a fresh run or the title screen)

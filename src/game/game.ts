@@ -5,12 +5,13 @@ import type { Nutrient, Organism } from '../sim/entities';
 import { SPECIES_BY_ID, type SpeciesDef } from '../sim/species';
 import { Player } from './player';
 import { Progress } from './progress';
-import { ABILITY_INFO, generateOffers, TRAIT_BY_ID, type AbilityId, type Offer } from './traits';
+import { ABILITY_INFO, generateOffers, TRAIT_BY_ID, wayPast, type AbilityId, type Offer } from './traits';
 import { ERAS, formFor, leapChoices, MAX_PLAYABLE_ERA, type FormDef } from './eras';
 import { archetypeWeights } from './traits';
 import { restoreInto, type RunSnapshot } from './save';
+import { Descent, stopsOf, type Stop } from './descent';
 
-export type GameState = 'title' | 'playing' | 'paused' | 'evolve' | 'leap' | 'metamorph' | 'dead';
+export type GameState = 'title' | 'playing' | 'paused' | 'evolve' | 'leap' | 'metamorph' | 'summit' | 'dead' | 'descent';
 
 /** Metamorphosis timing (seconds): the body encysts, transforms at META_SWAP, then emerges. */
 export const META_SWAP = 1.9;
@@ -52,7 +53,8 @@ export type GameEvent =
   | { type: 'revive'; x: number; y: number }
   | { type: 'grow'; stage: number }
   | { type: 'scavenge'; x: number; y: number; r: number; done: boolean }
-  | { type: 'impact' };
+  | { type: 'impact' }
+  | { type: 'descend'; stop: number; of: number; era: number; full: boolean };
 
 export interface RunStats {
   time: number;
@@ -84,9 +86,18 @@ export function winterFor(era: number, growthFrac: number) {
   if (era === 10) return clamp(0.3 - 0.75 * growthFrac, 0, 0.3);
   return 0;
 }
+/** A newborn cell swims and eats before it is asked to change… */
+const FIRST_CHANGE = 12;
+/** …and every change is lived in for a while before the next one offers itself (the helix can be tapped any time). */
+const CHANGE_REST = 14;
 /** Gentle Tides assist: damage and metabolic drain multipliers. */
 const ASSIST_DAMAGE = 0.6;
 const ASSIST_DRAIN = 0.8;
+
+/** A finished life, kept whole while the world moves on to the next first cell. */
+export interface EndedLife { player: Player; run: RunStats; best: ReturnType<Progress['endRun']>; complete: boolean }
+
+const withArticle = (name: string) => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 
 const newRunStats = (): RunStats => ({
   time: 0, eaten: 0, nutrients: 0, dna: 0, predatorsEaten: 0, damageTaken: 0, photoEnergy: 0,
@@ -149,6 +160,9 @@ export class Game {
   metaEra = 0;
   private metaSwapped = false;
   timeScale = 1;
+  /** the way home after a life (null = none under way) and the life it belongs to */
+  descent: Descent | null = null;
+  ended: EndedLife | null = null;
   private tmp: Organism[] = [];
   private tmpN: Nutrient[] = [];
   private cur = { x: 0, y: 0 };
@@ -163,6 +177,8 @@ export class Game {
   frontierShown = false;
   leapBlockedHint = false;
   private safeT = 0;
+  /** run time before which an evolution does not open by itself */
+  private restUntil = FIRST_CHANGE;
   /** growth quarter last celebrated in this era */
   private growStage = 0;
 
@@ -206,6 +222,7 @@ export class Game {
     this.offers = this.newOffers();
     this.pendingLeapForm = null;
     this.leapBlockedHint = false;
+    this.restUntil = 0;
     this.events.length = 0;
     this.viewR = Math.max(this.viewR, p.r * 24);
     this.world.cx = p.x; this.world.cy = p.y; this.world.viewR = this.viewR;
@@ -221,6 +238,13 @@ export class Game {
   }
 
   newRun() {
+    this.prepareLife();
+    this.beginLife();
+  }
+
+  /** A first cell in a young sea, with nothing decided yet. */
+  private prepareLife() {
+    this.descent = null;
     this.env.setScale(1);
     this.shapeWorld(1);
     this.player.reset(PLAYER_SPAWN.x + rand(-80, 80), PLAYER_SPAWN.y + rand(-80, 80));
@@ -233,12 +257,26 @@ export class Game {
     this.pendingLeapForm = null;
     this.frontierShown = false;
     this.leapBlockedHint = false;
+    this.restUntil = FIRST_CHANGE;
     this.events.length = 0;
     this.hintsShown.clear();
     this.world.cx = this.player.x; this.world.cy = this.player.y;
     this.world.viewR = this.viewR;
     this.world.populate(this.player.x, this.player.y, this.player.r * 9);
-    // a gentle, edible welcome around the spawn point
+    this.welcome();
+    this.currentZone = this.env.zoneAt(this.player.x, this.player.y);
+  }
+
+  /** Hand the prepared cell to the player. */
+  beginLife() {
+    this.descent = null;
+    this.world.runTime = 0;
+    this.state = 'playing';
+    this.hint('move', this.progress.data.settings.controls === 'drag' ? 'Touch and hold anywhere to swim toward your finger' : 'Drag on the left side of the screen to swim');
+  }
+
+  /** A gentle, edible welcome around the spawn point. */
+  private welcome() {
     for (let i = 0; i < 14; i++) {
       const a = rand(0, TAU), d = rand(60, 220);
       this.world.spawnNutrient(this.player.x + Math.cos(a) * d, this.player.y + Math.sin(a) * d, i < 2 ? 'rich' : 'mote');
@@ -252,9 +290,6 @@ export class Game {
     };
     spawnPrey('driftspore', 5);
     spawnPrey('bacillus', 3);
-    this.currentZone = this.env.zoneAt(this.player.x, this.player.y);
-    this.state = 'playing';
-    this.hint('move', this.progress.data.settings.controls === 'drag' ? 'Touch and hold anywhere to swim toward your finger' : 'Drag on the left side of the screen to swim');
   }
 
   hint(id: string, text: string, always = false) {
@@ -267,6 +302,7 @@ export class Game {
   /** Title-screen attract mode: the ecosystem lives on behind the menu. */
   startAttract() {
     this.state = 'title';
+    this.descent = null;
     this.env.setScale(1);
     this.shapeWorld(1);
     this.world.reset(ERAS[0]);
@@ -277,7 +313,11 @@ export class Game {
   }
   updateAttract(dt: number, cx: number, cy: number) {
     this.env.update(dt);
-    this.world.cx = cx; this.world.cy = cy; this.world.viewR = this.viewR;
+    this.liveOn(dt, cx, cy, this.viewR);
+  }
+  /** The ecosystem goes about its business with nobody playing in it. */
+  private liveOn(dt: number, cx: number, cy: number, viewR: number) {
+    this.world.cx = cx; this.world.cy = cy; this.world.viewR = viewR;
     const ghost: PlayerLike = { x: -9999, y: -9999, vx: 0, vy: 0, r: 1, alive: false, threatRatio: 0, predatorDeter: 0, detectability: 0, lure: 0, hidden: true, reaction: 1, onLand: false };
     this.world.update(dt, ghost);
     this.world.events.length = 0;
@@ -287,6 +327,7 @@ export class Game {
   update(dt: number, input: InputState) {
     this.env.update(dt);
     if (this.state === 'metamorph') { this.updateMetamorph(dt); return; }
+    if (this.state === 'descent') { this.updateDescent(dt); return; }
     if (this.state !== 'playing') return;
     const p = this.player;
     this.run.time += dt;
@@ -379,25 +420,7 @@ export class Game {
     // tentacle trail
     p.trail.unshift({ x: p.x, y: p.y });
     if (p.trail.length > 26) p.trail.length = 26;
-    // satellites
-    const ns = p.satellites.length;
-    for (let i = 0; i < ns; i++) {
-      const s = p.satellites[i];
-      s.a += dt * 0.9;
-      const a = s.a;
-      const d = p.r * (1.55 + ns * 0.1);
-      let tx2 = p.x + Math.cos(a) * d, ty2 = p.y + Math.sin(a) * d;
-      if (p.look.mammal) {
-        // kin walk with you, in a loose wedge behind and to either side
-        const row = Math.floor(i / 2) + 1, side = i % 2 ? 1 : -1;
-        const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
-        tx2 = p.x - ca * p.r * 1.7 * row - sa * side * p.r * 1.3 * row;
-        ty2 = p.y - sa * p.r * 1.7 * row + ca * side * p.r * 1.3 * row;
-      }
-      s.x += (tx2 - s.x) * Math.min(1, dt * 8);
-      s.y += (ty2 - s.y) * Math.min(1, dt * 8);
-      if (!s.alive) { s.regrow -= dt; if (s.regrow <= 0) s.alive = true; }
-    }
+    this.updateSatellites(dt);
 
     // burst
     p.burstT -= dt; p.burstCd -= dt;
@@ -415,6 +438,28 @@ export class Game {
         p.vx += dx / dl * imp; p.vy += dy / dl * imp;
         this.events.push({ type: 'burst', x: p.x, y: p.y, angle: Math.atan2(dy, dx) });
       }
+    }
+  }
+
+  private updateSatellites(dt: number) {
+    const p = this.player;
+    const ns = p.satellites.length;
+    for (let i = 0; i < ns; i++) {
+      const s = p.satellites[i];
+      s.a += dt * 0.9;
+      const a = s.a;
+      const d = p.r * (1.55 + ns * 0.1);
+      let tx2 = p.x + Math.cos(a) * d, ty2 = p.y + Math.sin(a) * d;
+      if (p.look.mammal) {
+        // kin walk with you, in a loose wedge behind and to either side
+        const row = Math.floor(i / 2) + 1, side = i % 2 ? 1 : -1;
+        const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
+        tx2 = p.x - ca * p.r * 1.7 * row - sa * side * p.r * 1.3 * row;
+        ty2 = p.y - sa * p.r * 1.7 * row + ca * side * p.r * 1.3 * row;
+      }
+      s.x += (tx2 - s.x) * Math.min(1, dt * 8);
+      s.y += (ty2 - s.y) * Math.min(1, dt * 8);
+      if (!s.alive) { s.regrow -= dt; if (s.regrow <= 0) s.alive = true; }
     }
   }
 
@@ -615,7 +660,7 @@ export class Game {
         p.spinyCd = 0.5;
         this.damage(5 + o.sp.bite * 0.4, 'spines', o.sp);
         this.events.push({ type: 'spiny', x: (p.x + o.x) / 2, y: (p.y + o.y) / 2 });
-        this.hint('spiny', 'Spiny cells tear unprotected membranes — a Protective Membrane or Engulf gets past them', true);
+        this.hint('spiny', `Barbs tear bare membranes. ${wayPast(['membrane', 'pseudopods'], p.traits, p.eraIndex, 'Leave it until you are twice its size')}`, true);
       }
       this.separate(o, verdict);
     }
@@ -667,7 +712,7 @@ export class Game {
     if (vn > 20) {
       p.vx += dx / dd * vn * 0.9; p.vy += dy / dd * vn * 0.9;
       if (verdict !== 'ok') this.events.push({ type: 'bounce', x: o.x, y: o.y, reason: verdict === 'spiny' ? 'spiny' : verdict === 'shelled' ? 'shelled' : 'size' });
-      if (verdict === 'shelled') this.hint('shelled', 'That shell is too hard — Pseudopods can engulf it', true);
+      if (verdict === 'shelled') this.hint('shelled', `That shell is too hard. ${wayPast(['pseudopods'], p.traits, p.eraIndex, 'Come back when you are twice its size')}`, true);
     }
   }
 
@@ -783,6 +828,7 @@ export class Game {
     if (amount <= 0) return;
     // Gentle Tides (assist setting): the world bites softer
     if (this.progress.data.settings.assist) amount *= ASSIST_DAMAGE;
+    if (cause === 'toxin' || cause === 'spines') amount *= p.stats.hazardDamage;
     p.hp -= amount;
     p.hurtT = 0.35; p.sinceHurt = 0;
     this.run.damageTaken += amount;
@@ -862,7 +908,7 @@ export class Game {
         p.heatT -= dt;
         if (p.heatT <= 0) { p.heatT = 0.4; this.events.push({ type: 'heat', x: p.x, y: p.y }); }
         if (this.env.fires.length && p.onLand) this.hint('!fire', 'Wildfire! Get clear of the flames — or Burrow and let it pass over you', true);
-        else this.hint('!heat', 'Scalding vent water! A Protective Membrane or Contractile Vacuole resists heat', true);
+        else this.hint('!heat', `Scalding vent water! ${wayPast(['membrane', 'vacuole'], p.traits, p.eraIndex, 'Get clear of it')}`, true);
       }
     }
     // integrity regeneration
@@ -960,8 +1006,11 @@ export class Game {
     if (this.offers.length === 0) this.offers = this.newOffers();
     const minCost = this.offers.length ? Math.min(...this.offers.map((o) => o.cost)) : Infinity;
     if (p.dna >= minCost) {
-      this.hint('evolve', 'Enough DNA to evolve! Tap the glowing helix to mutate', true);
-      if (p.dna >= this.evolveSnoozeDna && this.safeT > 0.8) this.openEvolve();
+      const settled = r.time >= this.restUntil && (p.mutationCount > 0 || r.eaten > 0 || r.nutrients > 5);
+      if (settled && p.dna >= this.evolveSnoozeDna) {
+        if (this.safeT > 0.8) this.openEvolve();
+        else this.hint('evolve', 'Enough DNA to evolve. Get clear of danger, or tap the glowing helix now', true);
+      }
     }
 
     // era leap
@@ -972,10 +1021,10 @@ export class Game {
         this.leapBlockedHint = true;
         this.events.push({ type: 'hint', id: 'leapblock', text: `Fully grown! Acquire ${e.mutationsToLeap - p.mutationCount} more mutation${e.mutationsToLeap - p.mutationCount === 1 ? '' : 's'} to leap to Era ${ERAS[p.eraIndex].numeral}` });
       }
-    } else if (p.growthFrac >= 1 && p.eraIndex === MAX_PLAYABLE_ERA && !this.frontierShown) {
+    } else if (this.summitAvailable && !this.frontierShown && this.safeT > 0.8 && this.state === 'playing') {
       this.frontierShown = true;
       this.milestone('frontier');
-      this.events.push({ type: 'hint', id: 'frontier', text: ERAS[MAX_PLAYABLE_ERA] ? `You have reached the edge of the known. Era ${ERAS[MAX_PLAYABLE_ERA].numeral} awaits in a future evolution of PRIMORDIA.` : 'Forest, river and plain, all of it warm-blooded. And somewhere in the branches a primate is turning its hand over, looking at it.' });
+      this.openSummit();
     }
   }
 
@@ -986,6 +1035,19 @@ export class Game {
   get leapAvailable() {
     const p = this.player;
     return p.growthFrac >= 1 && p.eraIndex < MAX_PLAYABLE_ERA && p.mutationCount >= p.era.mutationsToLeap;
+  }
+
+  /** Fully grown in the last era: there is nowhere further to climb, and a whole lineage to look back on. */
+  get summitAvailable() { return this.player.growthFrac >= 1 && this.player.eraIndex === MAX_PLAYABLE_ERA; }
+  openSummit() { if (this.state === 'playing' && this.summitAvailable) this.state = 'summit'; }
+  /** Keep living in this body a while longer. */
+  stay() { if (this.state === 'summit') { this.state = 'playing'; this.safeT = 0; } }
+  /** End the lineage here, complete, and follow it home. */
+  lookBack() {
+    if (this.state !== 'summit') return;
+    this.run.cause = 'complete';
+    this.run.causeDetail = 'Every part of you began here.';
+    this.beginDescent(true);
   }
 
   openEvolve() {
@@ -1008,6 +1070,7 @@ export class Game {
     const first = this.progress.discoverMutation(offer.trait.id, lv);
     this.offers = this.newOffers();
     this.evolveSnoozeDna = 0;
+    this.restUntil = this.run.time + CHANGE_REST;
     this.events.push({ type: 'mutation', traitId: offer.trait.id, level: lv, first });
     this.milestone('first_mutation');
     if (!this.progress.data.tutorialDone) { this.progress.data.tutorialDone = true; this.progress.markDirty(); }
@@ -1147,10 +1210,10 @@ export class Game {
     p.alive = false;
     p.hp = 0;
     const ld = r.lastDamage;
-    let cause = 'starved', detail = 'Your energy ran out and your cell came apart.';
-    if (ld.cause === 'predator' && ld.sp) { cause = 'predator'; detail = `Consumed by a ${ld.sp.name}.`; r.killer = ld.sp; this.progress.killedBy(ld.sp.id); }
-    else if (ld.cause === 'spines' && ld.sp) { cause = 'spines'; detail = `Shredded on the barbs of a ${ld.sp.name}.`; r.killer = ld.sp; }
-    else if (ld.cause === 'toxin' && ld.sp) { cause = 'toxin'; detail = `Poisoned by the toxins of a ${ld.sp.name} you ate.`; r.killer = ld.sp; }
+    let cause = 'starved', detail = p.eraIndex <= 2 ? 'Your energy ran out, and the cell came apart.' : 'Nothing left to burn.';
+    if (ld.cause === 'predator' && ld.sp) { cause = 'predator'; detail = `Consumed by ${withArticle(ld.sp.name)}.`; r.killer = ld.sp; this.progress.killedBy(ld.sp.id); }
+    else if (ld.cause === 'spines' && ld.sp) { cause = 'spines'; detail = `Shredded on the barbs of ${withArticle(ld.sp.name)}.`; r.killer = ld.sp; }
+    else if (ld.cause === 'toxin' && ld.sp) { cause = 'toxin'; detail = `Poisoned by ${withArticle(ld.sp.name)} you ate.`; r.killer = ld.sp; }
     else if (ld.cause === 'fire') { cause = 'fire'; detail = 'Caught by a wildfire as the forests burned.'; }
     else if (ld.cause === 'heat') { cause = 'heat'; detail = 'Boiled in the scalding water of a thermal vent.'; }
     else if (ld.cause === 'suffocated') { cause = 'suffocated'; detail = 'Suffocated on dry land, just out of reach of the sea.'; }
@@ -1159,7 +1222,65 @@ export class Game {
     this.state = 'dead';
   }
 
-  /** Called by UI after death summary is built. */
+  /** The life is over: write it down, then fall back through it to the cell it came from. */
+  beginDescent(complete = false) {
+    if (this.state !== 'dead' && this.state !== 'summit') return;
+    this.ended = { player: this.player, run: this.run, best: this.finalizeRun(), complete };
+    this.descent = new Descent(stopsOf(this.player.history), complete);
+    this.danger = 0; this.threats.length = 0; this.revealed.length = 0;
+    this.state = 'descent';
+  }
+
+  private updateDescent(dt: number) {
+    const d = this.descent!, p = this.player;
+    if (d.advance(dt)) { this.arriveAt(d.stop); return; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    if (!d.i && !d.full) return; // the body that just died lies where it fell
+    p.trail.unshift({ x: p.x, y: p.y });
+    if (p.trail.length > 26) p.trail.length = 26;
+    this.updateSatellites(dt);
+    this.liveOn(dt, p.x, p.y, d.last ? this.viewR : p.r * 20);
+    if (d.last) this.world.runTime = 0; // no hunters come while the cell waits to begin
+    for (const o of this.world.queryOrganisms(p.x, p.y, p.r * 1.6, this.tmp)) {
+      // …and the neighbours drift around it, not through it
+      const dx = o.x - p.x, dy = o.y - p.y, dd = Math.hypot(dx, dy) || 1, gap = (p.r + o.r) * 1.1;
+      if (dd < gap) { o.x += dx / dd * (gap - dd); o.y += dy / dd * (gap - dd); }
+    }
+  }
+  skipDescent() { if (this.state === 'descent' && this.descent!.skip()) this.arriveAt(this.descent!.stop); }
+
+  /** Put an ancestor's body in the world it lived in. The last stop is the next life, already waiting. */
+  private arriveAt(s: Stop) {
+    const d = this.descent!;
+    d.tint = this.player.look.inner;
+    this.player = new Player(); // the finished one is kept in `ended`
+    if (d.last) { this.viewR = this.player.r * 24; this.prepareLife(); this.descent = d; }
+    else {
+      const p = this.player, e = ERAS[s.era - 1], env = this.env;
+      env.setScale(e.worldScale);
+      this.shapeWorld(s.era, 0.5);
+      p.reset(PLAYER_SPAWN.x * e.worldScale, PLAYER_SPAWN.y * e.worldScale);
+      p.eraIndex = s.era; p.form = s.form; p.traits = { ...s.traits };
+      p.refresh();
+      p.energy = p.maxEnergy; p.hp = p.maxHp;
+      p.r = p.targetR = (e.minR + e.maxR) / 2 * p.stats.sizeK;
+      // the first walkers at the water's edge, everything after them further in
+      if (env.land) p.y = env.coastY(p.x) - p.r * (s.era === 6 ? 2.4 : 14);
+      this.world.reset(e);
+      this.world.runTime = 999;
+      this.world.collideRocks(p);
+      this.world.cx = p.x; this.world.cy = p.y; this.world.viewR = p.r * 20;
+      this.world.populate(p.x, p.y, p.r * 5);
+      p.onLand = env.isLand(p.x, p.y);
+      p.angle = -0.3;
+      const v = p.maxSpeed * (p.onLand ? 0.16 : 0.3);
+      p.vx = Math.cos(p.angle) * v; p.vy = Math.sin(p.angle) * v;
+      if (s.era > 3) p.satellites.length = 0; // one ancestor at a time: its kin would hide it
+      for (const sat of p.satellites) { sat.x = p.x; sat.y = p.y; }
+    }
+    this.events.push({ type: 'descend', stop: d.i, of: d.stops.length, era: s.era, full: d.full });
+  }
+
   finalizeRun() {
     const p = this.player;
     // record form reached at death too

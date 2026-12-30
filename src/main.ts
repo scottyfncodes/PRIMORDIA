@@ -6,7 +6,7 @@ import { Audio } from './engine/audio';
 import { UI } from './ui/ui';
 import { RunStore, snapshot } from './game/save';
 import { PLAYER_SPAWN } from './sim/environment';
-import { TRAIT_BY_ID } from './game/traits';
+import { TRAIT_BY_ID, wayPast } from './game/traits';
 import { FORMS, formFor } from './game/eras';
 import { SPECIES } from './sim/species';
 import { drawOrganism } from './render/organismDraw';
@@ -43,7 +43,8 @@ audio.musicOn = game.progress.data.settings.music;
 const runStore = RunStore.fromWindow();
 const ui = new UI(game, audio, input, {
   onStart: () => startRun(),
-  onRestart: () => startRun(),
+  onRestart: () => (game.state === 'descent' ? beginAgain() : startRun()),
+  onLookBack: () => { runStore.clear(); input.enabled = false; input.reset(); game.lookBack(); },
   onContinue: () => continueRun(),
   savedRun: () => runStore.load(),
   onQuitToTitle: () => toTitle(game.state === 'paused'),
@@ -102,6 +103,19 @@ function startRun() {
   audio.setEra(1);
 }
 
+/** The cell the last life came home to is the one this life starts as. */
+function beginAgain() {
+  audio.unlock();
+  ui.closeScreen();
+  game.beginLife();
+  input.reset();
+  input.enabled = true;
+  ui.showHud(true);
+  lastState = 'playing';
+  deathTimer = -1;
+  autosaveT = 4;
+}
+
 function toTitle(abandon = false) {
   if (abandon) runStore.clear(); else autosave();
   game.progress.flush();
@@ -157,7 +171,7 @@ function handleEvents() {
         break;
       case 'bounce':
         fx.ring(e.x, e.y, p.r * 0.4, p.r * 1.3, e.reason === 'size' ? '#ffffff' : '#d9b8ff', 0.3);
-        if (e.reason === 'size') game.hint('bigger', 'Too big to swallow — grow larger, or evolve Pseudopods to engulf it', true);
+        if (e.reason === 'size') game.hint('bigger', `Too big to swallow. ${p.eraIndex <= 3 ? wayPast(['pseudopods'], p.traits, p.eraIndex, 'Grow larger first') : 'Grow larger first'}`, true);
         audio.bounce();
         break;
       case 'spiny':
@@ -259,6 +273,11 @@ function handleEvents() {
         renderer.impact();
         if (haptics) setTimeout(() => buzz([120, 60, 200, 80, 300]), 2400);
         break;
+      case 'descend':
+        fx.clear();
+        audio.descend(e.stop / Math.max(1, e.of - 1));
+        if (e.full) audio.setEra(e.era);
+        break;
       case 'satellitePop':
         fx.burst(e.x, e.y, 12, p.look.glow, p.r * 3, p.r * 0.15);
         audio.blocked();
@@ -280,7 +299,8 @@ function frame(now: number) {
   if (dt > 0.1) dt = 0.1;
   if (dt < 0) dt = 0;
 
-  game.viewR = renderer.viewRadiusWorld();
+  // (falling home, the zoom runs from a whole coast to the inside of a cell: the game keeps its own idea of the view)
+  if (game.state !== 'descent') game.viewR = renderer.viewRadiusWorld();
 
   if (game.state === 'title') {
     attractT += dt;
@@ -296,10 +316,10 @@ function frame(now: number) {
       game.update(STEP, inputState);
       acc -= STEP;
       steps++;
-      if (game.state !== 'playing' && game.state !== 'metamorph') { acc = 0; break; }
+      if (game.state !== 'playing' && game.state !== 'metamorph' && game.state !== 'descent') { acc = 0; break; }
     }
     if (steps >= 5) acc = 0;
-    if (game.state === 'playing' || game.state === 'dead' || game.state === 'metamorph') renderer.updateCamera(game, dt);
+    if (game.state === 'playing' || game.state === 'dead' || game.state === 'metamorph' || game.state === 'descent') renderer.updateCamera(game, dt);
     handleEvents();
   }
 
@@ -307,14 +327,16 @@ function frame(now: number) {
   if (game.state !== lastState) {
     if (game.state === 'evolve') { ui.showEvolve(); input.reset(); }
     else if (game.state === 'leap') { ui.showLeap(); input.reset(); }
-    else if (game.state === 'dead') { deathTimer = 1.6; input.enabled = false; input.reset(); runStore.clear(); }
+    else if (game.state === 'summit') { ui.showSummit(); input.reset(); }
+    else if (game.state === 'descent') { ui.showDescent(); if (!game.descent!.full) audio.setEra(1); }
+    else if (game.state === 'dead') { deathTimer = 1.9; ui.showEpitaph(); input.enabled = false; input.reset(); runStore.clear(); }
     else if (game.state === 'metamorph') { input.reset(); audio.metamorph(game.metaEra); }
-    else if (game.state === 'playing' && (lastState === 'evolve' || lastState === 'leap' || lastState === 'metamorph')) { input.reset(); }
+    else if (game.state === 'playing' && (lastState === 'evolve' || lastState === 'leap' || lastState === 'metamorph' || lastState === 'summit')) { input.reset(); }
     lastState = game.state;
   }
   if (deathTimer > 0) {
     deathTimer -= dt;
-    if (deathTimer <= 0) { ui.showHud(false); ui.showDeath(); }
+    if (deathTimer <= 0) game.beginDescent();
   }
 
   const p = game.player;
@@ -326,6 +348,7 @@ function frame(now: number) {
   renderer.render(game, dt);
   if (game.state !== 'title') { ui.updateHud(dt); ui.setScale(renderer.cam.zoom, p.eraIndex); }
   hudEl.classList.toggle('dim', game.state !== 'playing');
+  hudEl.classList.toggle('falling', game.state === 'descent' || game.state === 'dead');
   ui.tick(now / 1000);
   audio.setPlace(game.currentZone, game.player.eraIndex);
   audio.update(dt, game.state === 'playing' ? game.danger : 0, game.env.light(renderer.cam.x, renderer.cam.y), renderer.cam.y / game.env.h, game.state === 'playing', game.state !== 'title' && game.player.onLand);

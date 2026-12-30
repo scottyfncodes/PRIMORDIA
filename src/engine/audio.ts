@@ -356,6 +356,15 @@ export class Audio {
     this.tone(247, 0.25, 2.8, 0.12, 'sine', 0.05);
     this.noise(2, 800, 0.15, 0.6, 'lowpass', 0.1);
   }
+  /** Falling into an ancestor: a breath of pressure and one note lower down the scale; home is a warm open chord. */
+  descend(k: number) {
+    if (!this.ctx) return;
+    const f = 523 * Math.pow(2, -[0, 3, 5, 8, 10, 12, 15, 17, 20, 22, 24][Math.min(10, Math.round(k * 10))] / 12);
+    this.noise(0.9, 420, 0.1, 0.8, 'lowpass', 0.25);
+    this.tone(f, 0.995, 2.2, 0.07, 'sine', 0.03);
+    this.tone(f / 2, 1, 1.6, 0.05, 'triangle', 0.08);
+    if (k >= 1) [0, 7, 12, 16].forEach((s, i) => setTimeout(() => this.ctx && this.tone(130.8 * Math.pow(2, s / 12), 1, 4.5, 0.055, 'sine', 0.5), 250 + i * 180));
+  }
   strike(kill: boolean) {
     if (!this.ctx) return;
     this.noise(0.15, 2600, 0.18, 3);

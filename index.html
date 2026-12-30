@@ -20,7 +20,7 @@
   </head>
   <body>
     <main id="app">
-      <canvas id="game"></canvas>
+      <canvas id="game" role="img" aria-label="PRIMORDIA: a living world seen from above"></canvas>
       <div id="touch"></div>
       <div id="joy"><div id="joy-knob"></div></div>
       <div id="hud" hidden>
@@ -54,6 +54,10 @@
           <div id="ability-btns"></div>
           <button id="burst-btn" class="act big" aria-label="Burst"><span class="ic" data-icon="burst"></span><span class="lb">Burst</span></button>
         </div>
+      </div>
+      <div id="descent" hidden>
+        <div class="dc-cap" aria-live="polite"><div class="dc-ago"></div><div class="dc-form"></div><div class="dc-era"></div><div class="dc-genes"></div></div>
+        <button class="dc-skip">Skip</button>
       </div>
       <div id="screens"></div>
     </main>

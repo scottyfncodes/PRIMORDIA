@@ -19,9 +19,9 @@ const STYLES: Record<string, StoneStyle> = {
   10: { base: '#9f9b88', dark: '#434336', crust: ['#6b8f42', '#b9c07a'], crustK: 0.52 },
 };
 const VARIANTS = 4;
-const S = 320;
+const SIZE = 320;
 /** half-width of a sprite, in rock radii: the stone fills most of it, the shadow the rest */
-const REACH = 1.42;
+export const REACH = 1.42;
 
 const cache = new Map<string, HTMLCanvasElement>();
 let cacheEra = 0;
@@ -79,7 +79,7 @@ function bakeBoulder(st: StoneStyle, variant: number, dry: boolean): HTMLCanvasE
 }
 
 /** Light a height field over [-REACH, REACH]²; where it is below zero there is only the shadow it throws. */
-function sculpt(height: (x: number, y: number) => number, shade: (x: number, y: number, h: number, nx: number, ny: number, nz: number, out: number[]) => void, shadowA: number): HTMLCanvasElement {
+export function sculpt(height: (x: number, y: number) => number, shade: (x: number, y: number, h: number, nx: number, ny: number, nz: number, out: number[]) => void, shadowA: number, S = SIZE): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d')!;
@@ -171,7 +171,7 @@ function bakeVent() {
     out[1] = 74 * lit + 8 + facing * 74 + sulph * 78 * lit * 2;
     out[2] = 72 * lit + 9 + facing * 26 + sulph * 24 * lit * 2;
   }, 0.55);
-  const glow = document.createElement('canvas');
+  const glow = document.createElement('canvas'), S = SIZE;
   glow.width = glow.height = S;
   const g = glow.getContext('2d')!, img = g.createImageData(S, S), d = img.data;
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {

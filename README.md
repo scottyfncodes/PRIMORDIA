@@ -20,6 +20,10 @@ Eat to grow; each quarter of growth is a visible step. Spend DNA on mutations th
 
 **The way home** (`src/game/descent.ts`). Every life ends by falling back through itself. The view enters the body and finds the ancestor it came from inside, then that one's ancestor, while the date runs back and the scale bar shrinks from metres to micrometres, until a single cell is left. That cell is the next life: *Begin again* starts it where it floats. A lineage that reaches full size in Era X is offered the same journey unhurried, as its ending: **Look back**, or keep living. A tap skips it; with reduced motion the bodies give way to one another without the flight.
 
+**Fossils of your own lives** (`src/game/fossils.ts`, `src/render/fossilStone.ts`). Every life that changed is laid down in the rock, and a later one can come across it: a split slab lying ahead, uncovered by resting beside it. The stone holds the body that life had really grown (its skeleton, shell segments or cell walls, drawn from the same look data), and reads out how long ago it was and how it ended. It pays part of the next change, once. Found stones stay in the Codex under Records. Cells are only found while life is small; from Era IV hard parts last into every later age.
+
+**The impact winter** (Era IX) is a crossing from one fallen giant to the next. There is always another within a walk, its scent drifts in from the side it lies on, and it pays DNA with every quarter stripped from it. An opened carcass also carries on the wind: every hunter on land turns toward it, so a meal is a question of when to leave.
+
 ## Assets made with GITCRAFT
 | Asset | Tool | Source | Output |
 |---|---|---|---|

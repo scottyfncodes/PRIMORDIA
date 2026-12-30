@@ -42,6 +42,8 @@ export interface DrawOpts {
   ground?: number;
   /** 0..1 how much of a carcass has been eaten */
   decay?: number;
+  /** draw what the rock keeps of an animal instead of the animal: the skeleton (or shell segments), in flat white */
+  bones?: boolean;
 }
 
 export interface FoodVacuole { a: number; d: number; s: number; color: string; k: number }
@@ -141,7 +143,7 @@ export function drawOrganism(ctx: CanvasRenderingContext2D, l: Look, x: number, 
   // bloom halo (world space)
   ctx.globalCompositeOperation = 'lighter';
   // in open air there is no water to scatter light: the halo all but vanishes (plants keep a little, to read as food)
-  const air = (l.body === 'carcass' ? 0 : 1 - (o.ground || 0) * (l.body === 'plant' ? 0.55 : 0.86)) * (l.body === 'swimmer' && l.vertebrate ? 0.4 : 1);
+  const air = (l.body === 'carcass' || o.bones ? 0 : 1 - (o.ground || 0) * (l.body === 'plant' ? 0.55 : 0.86)) * (l.body === 'swimmer' && l.vertebrate ? 0.4 : 1);
   drawGlow(ctx, l.glow, x, y, r * 3.1 * (o.glowScale ?? 1), 0.3 * (l.glowStrength ?? 1) * alpha * air + (o.windup || 0) * 0.5 + (o.harden || 0) * 0.4);
   ctx.globalCompositeOperation = 'source-over';
 
@@ -1054,6 +1056,7 @@ function drawSwimmer(ctx: CanvasRenderingContext2D, l: Look, r: number, o: DrawO
   }
   const tailAng = Math.atan2(SY[N] - SY[N - 1], SX[N] - SX[N - 1]);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (o.bones) { drawSwimmerBones(ctx, l, r, N, vert, neck > 0 ? hl : headU); return; }
   const bodyPath = () => {
     ctx.beginPath();
     if (neck <= 0) {
@@ -1615,6 +1618,47 @@ function drawSwimmer(ctx: CanvasRenderingContext2D, l: Look, r: number, o: DrawO
 }
 
 /** Opaque, countershaded body of a backboned swimmer, with coat bands or spots and an ink contour. */
+/** Hard parts of a swimmer: skull, backbone, ribs and spines; or, without a backbone, the head shield and the segments of the shell. */
+function drawSwimmerBones(ctx: CanvasRenderingContext2D, l: Look, r: number, N: number, vert: boolean, headU: number) {
+  // a point `u` of the way down the body, `side` half-widths out from the midline
+  const at = (u: number, side: number) => {
+    const f = Math.min(N - 1e-4, Math.max(0, u * N)), i = Math.floor(f), k = f - i, m = (a: Float32Array) => a[i] + (a[i + 1] - a[i]) * k;
+    const w = m(SW) * side;
+    return [m(SX) + m(SNX) * w, m(SY) + m(SNY) * w] as const;
+  };
+  ctx.strokeStyle = ctx.fillStyle = '#fff';
+  const line = (pts: (readonly [number, number])[], w: number) => { ctx.lineWidth = w; ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.stroke(); };
+  const arc = (u: number, sweep: number, out: number, w: number) => line([-1, -0.8, -0.5, -0.2, 0, 0.2, 0.5, 0.8, 1].map((s) => at(u + s * s * sweep, s * out)), w);
+  if (!vert) {
+    // the shield at the front, then a hoop for every segment, and the raised lobe down the middle
+    for (const s of [0.3, 0.62, 0.94]) arc(0.02 + headU * s, headU * 0.5, 0.95, r * 0.05);
+    const segs = Math.max(8, N * 1.4);
+    for (let i = 0; i < segs; i++) arc(headU + 0.06 + ((0.9 - headU) * i) / segs, 0.03, 0.92, r * 0.035);
+    for (const s of [-0.34, 0.34]) line(Array.from({ length: 14 }, (_, i) => at(0.06 + i * 0.066, s)), r * 0.04);
+  } else {
+    // skull with its orbits, and the gill cover behind it
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) { const q = at((headU * 0.86 * i) / 8, 0.8); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+    for (let i = 8; i >= 0; i--) { const q = at((headU * 0.86 * i) / 8, -0.8); ctx.lineTo(q[0], q[1]); }
+    ctx.closePath(); ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    for (const s of [-0.46, 0.46]) { const q = at(headU * 0.5, s); ctx.beginPath(); ctx.arc(q[0], q[1], r * 0.075, 0, TAU); ctx.fill(); }
+    ctx.globalCompositeOperation = 'source-over';
+    arc(headU * 0.98, 0.03, 0.86, r * 0.03);
+    const n = 26;
+    for (let i = 0; i < n; i++) {
+      const u = headU + 0.03 + ((0.97 - headU) * i) / n, k = 1 - i / n, q = at(u, 0);
+      ctx.beginPath(); ctx.arc(q[0], q[1], r * (0.022 + 0.035 * k), 0, TAU); ctx.fill();
+      if (i < n - 3) for (const s of [-1, 1]) line([q, at(u + 0.03, 0.42 * s), at(u + 0.075, 0.84 * s)], r * (0.014 + 0.018 * k));
+    }
+    // the rays of the tail fan
+    if (l.tailFin) {
+      const e = at(1, 0), b = at(0.94, 0), a = Math.atan2(e[1] - b[1], e[0] - b[0]), len = r * (0.3 + 0.32 * l.tailFin);
+      for (let k = -4; k <= 4; k++) line([e, [e[0] + Math.cos(a + k * 0.16) * len, e[1] + Math.sin(a + k * 0.16) * len]], r * 0.016);
+    }
+  }
+}
+
 function drawFishBody(ctx: CanvasRenderingContext2D, l: Look, r: number, o: DrawOpts, alpha: number, N: number, halfW: number, bodyPath: () => void) {
   const belly = mixHex(l.membrane, '#f4fbff', 0.22), back = mixHex(l.membrane, l.inner, 0.55), ridge = mixHex(l.inner, '#02060a', 0.25);
   const ink = mixHex(l.inner, '#02060a', 0.55);

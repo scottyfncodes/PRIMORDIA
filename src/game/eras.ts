@@ -30,7 +30,7 @@ export const ERAS: EraDef[] = [
   { index: 7, numeral: 'VII', name: 'Age of Reptiles', subtitle: 'Scales, eggs and the first giants of the land', playable: true, minR: 740, maxR: 1250, growthNeeded: 28000, mutationsToLeap: 19, drain: 5, nutrientR: 120, nutrientEnergy: 15, dnaMoteChance: 0.018, populationTarget: 36, worldScale: 24 },
   { index: 8, numeral: 'VIII', name: 'Age of Dinosaurs', subtitle: 'Feathers, thunder and the largest animals ever to walk', playable: true, minR: 1320, maxR: 2200, growthNeeded: 50000, mutationsToLeap: 22, drain: 5.8, nutrientR: 200, nutrientEnergy: 18, dnaMoteChance: 0.016, populationTarget: 34, worldScale: 40 },
   // IX: the survivors are small. The continent stays the same size; the bodies on it shrink.
-  { index: 9, numeral: 'IX', name: 'The Great Extinction', subtitle: 'Fire, ash and a long winter: only the small and the adaptable endure', playable: true, minR: 560, maxR: 980, growthNeeded: 30000, mutationsToLeap: 26, drain: 4.6, nutrientR: 80, nutrientEnergy: 15, dnaMoteChance: 0.02, populationTarget: 30, worldScale: 40 },
+  { index: 9, numeral: 'IX', name: 'The Great Extinction', subtitle: 'Fire, ash and a long winter: only the small and the adaptable endure', playable: true, minR: 560, maxR: 980, growthNeeded: 30000, mutationsToLeap: 25, drain: 4.6, nutrientR: 80, nutrientEnergy: 15, dnaMoteChance: 0.02, populationTarget: 30, worldScale: 40 },
   { index: 10, numeral: 'X', name: 'Age of Mammals', subtitle: 'Fur, warm blood and a world grown green again', playable: true, minR: 1000, maxR: 1900, growthNeeded: 46000, mutationsToLeap: 99, drain: 5.4, nutrientR: 160, nutrientEnergy: 18, dnaMoteChance: 0.017, populationTarget: 36, worldScale: 40 },
 ];
 

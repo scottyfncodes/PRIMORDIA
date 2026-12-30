@@ -5,6 +5,7 @@ import { buildPlayerLook } from '../src/game/player';
 import { ERAS, formFor, FORMS, MAX_PLAYABLE_ERA } from '../src/game/eras';
 import { Progress, type KV } from '../src/game/progress';
 import { Game } from '../src/game/game';
+import { buried, layDown, livesAgo, type Fossil } from '../src/game/fossils';
 import { fmtAgo, stopsOf } from '../src/game/descent';
 import { restoreInto } from '../src/game/save';
 import { SPECIES, SPECIES_BY_ID } from '../src/sim/species';
@@ -1117,5 +1118,119 @@ describe('the way home', () => {
     old.newRun();
     restoreInto(old, s);
     expect(stopsOf(old.player.history).map((x) => x.era)).toEqual([5, 1, 1]);
+  });
+});
+
+describe('Era IX: from giant to giant', () => {
+  const still = { mx: 0, my: 0, burst: false, abilities: {} };
+  const winter = () => {
+    const g = new Game();
+    g.viewR = ERAS[8].minR * 24;
+    g.newRun();
+    for (let e = 2; e <= 9; e++) { g.state = 'leap'; g.pendingLeapForm = formFor(e, 'opportunist'); g.confirmLeap(); }
+    g.evolveSnoozeDna = 1e9;
+    return g;
+  };
+  const live = (g: Game, seconds: number, each?: () => void) => { for (let i = 0; i < seconds * 30; i++) { g.player.hp = g.player.maxHp; g.player.energy = g.player.maxEnergy; g.update(1 / 30, still); each?.(); g.events.length = 0; } };
+
+  it('there is always a giant out there, it can be walked to, and its scent is known', () => {
+    for (let n = 0; n < 6; n++) {
+      const g = winter();
+      live(g, 2);
+      expect(g.scent?.sp.carrion).toBe(true);
+      if (g.env.isLand(g.player.x, g.player.y)) expect(g.world.walkable(g.scent!.x, g.scent!.y)).toBe(true);
+    }
+  });
+  it('a giant pays as it is stripped, and pays more than an era of grazing did', () => {
+    const g = winter();
+    live(g, 2);
+    const o = g.scent!, p = g.player, before = p.dnaTotal, grown = p.growth;
+    const paid: number[] = [];
+    live(g, 24, () => { p.x = o.x - o.r; p.y = o.y; for (const h of g.world.organisms) if (h.sp?.category === 'predator') h.alive = false; for (const e of g.events) if (e.type === 'scavenge' && e.dna) paid.push(e.dna); });
+    expect(paid).toEqual([30, 30, 30, 30]);
+    expect(p.dnaTotal - before).toBeGreaterThanOrEqual(120);
+    expect(p.growth - grown).toBeGreaterThan(p.era.growthNeeded * 0.05);
+  });
+  it('an opened giant brings a hunter', () => {
+    const g = winter();
+    live(g, 2);
+    for (const h of g.world.organisms) if (h.sp?.category === 'predator') h.alive = false;
+    const o = g.scent!;
+    g.player.x = o.x - o.r * 3; g.player.y = o.y;
+    o.hp = o.maxHp * 0.5;
+    live(g, 4);
+    const near = () => Math.min(...g.world.organisms.filter((h) => h.alive && h.sp.category === 'predator' && h.sp.habitat !== 'water').map((h) => Math.hypot(h.x - o.x, h.y - o.y)));
+    expect(near()).toBeLessThan(Infinity);
+  });
+});
+
+describe('fossils of past lives', () => {
+  const still = { mx: 0, my: 0, burst: false, abilities: {} };
+  const past = (run: number, era: number, found = false): Fossil => ({ run, era, form: formFor(era, 'opportunist').id, traits: { cilia: 1 }, fate: 'Nothing left to burn.', time: 60, found });
+  const begin = (fossils: Fossil[], runs = 9) => { const g = new Game(); g.progress.data.fossils = fossils; g.progress.data.records.runs = runs; g.viewR = 260; g.newRun(); g.evolveSnoozeDna = 1e9; return g; };
+  const wait = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 30; i++) { g.player.energy = g.player.maxEnergy; g.player.hp = g.player.maxHp; g.update(1 / 30, still); } };
+
+  it('every life that changed is laid down with its body and its end; one that never changed leaves nothing', () => {
+    const g = begin([], 0);
+    g.player.addTrait('cilia');
+    g.damage(1e9, 'predator', SPECIES_BY_ID.shark); g.update(1 / 60, still);
+    g.beginDescent();
+    expect(g.progress.data.fossils).toMatchObject([{ run: 1, era: 1, form: g.ended!.player.form.id, traits: { cilia: 1 }, fate: g.ended!.run.causeDetail }]);
+    const h = begin([], 0);
+    h.damage(1e9, 'predator', SPECIES_BY_ID.shark); h.update(1 / 60, still);
+    h.beginDescent();
+    expect(h.progress.data.fossils ?? []).toHaveLength(0);
+  });
+  it('a first life, and a save from before fossils, find an empty rock', () => {
+    const g = begin([], 0);
+    wait(g, 45);
+    expect(g.fossil).toBeNull();
+    const store: Record<string, string> = { 'primordia.save.v1': JSON.stringify({ v: 1, records: { runs: 3 } }) };
+    const p = new Progress({ getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } } as KV);
+    expect(buried(p.data.fossils, 5)).toBeNull();
+    p.bury({ era: 1, form: 'protocell', traits: {}, fate: '', time: 1 });
+    expect(JSON.parse(store['primordia.save.v1']).fossils).toHaveLength(1);
+  });
+  it('the rock gives back the furthest life not yet found; cells only while life is small', () => {
+    const l = [past(1, 2), past(2, 4), past(3, 4), past(4, 7), past(5, 5, true)];
+    expect(buried(l, 1)).toBeNull();
+    expect(buried(l, 3)!.run).toBe(1);
+    expect(buried(l, 6)!.run).toBe(3);
+    expect(buried(l, 10)!.run).toBe(4);
+    expect(buried([past(1, 2)], 8)).toBeNull();
+    expect(buried([{ ...past(1, 2), form: 'nonsense' }, null as unknown as Fossil], 2)).toBeNull();
+  });
+  it('the rock keeps only so much, and wears away what was found first', () => {
+    let l: Fossil[] = [past(0, 3), past(1, 3, true)];
+    for (let i = 2; i < 40; i++) l = layDown(l, past(i, 3));
+    expect(l).toHaveLength(14);
+    expect(l.some((f) => f.found)).toBe(false);
+    expect(l[13].run).toBe(39);
+  });
+  it('lies out of sight ahead, follows a wanderer, and is uncovered once by staying beside it', () => {
+    const g = begin([past(7, 1)]);
+    wait(g, 34);
+    expect(g.fossil).toBeNull();
+    wait(g, 6);
+    const s = g.fossil!, p = g.player;
+    expect(Math.hypot(s.x - p.x, s.y - p.y)).toBeGreaterThan(g.viewR);
+    s.x = p.x + g.viewR * 3;
+    wait(g, 0.1);
+    expect(Math.hypot(s.x - p.x, s.y - p.y)).toBeLessThan(g.viewR * 1.7);
+    const dna = p.dna;
+    g.events.length = 0;
+    for (let i = 0; i < 30 * 4; i++) { p.x = s.x - s.r; p.y = s.y; p.energy = p.maxEnergy; p.hp = p.maxHp; g.update(1 / 30, still); }
+    const e = g.events.filter((q) => q.type === 'fossil');
+    expect(e).toHaveLength(1);
+    expect(e[0]).toMatchObject({ ago: 'Three lives ago' });
+    expect(p.dna).toBeGreaterThanOrEqual(dna + 5);
+    expect(g.progress.data.fossils![0].found).toBe(true);
+    wait(g, 60);
+    expect(g.events.filter((q) => q.type === 'fossil')).toHaveLength(1);
+  });
+  it('reads as time spent, not as a number', () => {
+    expect(livesAgo(past(4, 1), 5)).toBe('Your last life');
+    expect(livesAgo(past(4, 1), 6)).toBe('Two lives ago');
+    expect(livesAgo(past(4, 1), 30)).toBe('26 lives ago');
   });
 });

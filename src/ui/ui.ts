@@ -8,6 +8,8 @@ import { zoneInfo, ZONES, type ZoneId } from '../sim/environment';
 import { HeroCell } from './heroCell';
 import { PreviewCanvas, previewScale, staticPreview } from './preview';
 import { fmtAgo } from '../game/descent';
+import { FOSSIL_HINT, livesAgo, readable, type Fossil } from '../game/fossils';
+import { prepareFossil } from '../render/fossilStone';
 import { behaviour, characteristics, cladeOf, habitat, relations, specimenNo } from '../game/codex';
 import type { Audio } from '../engine/audio';
 import type { Input } from '../engine/input';
@@ -22,6 +24,26 @@ const h = (tag: string, cls = '', html = '') => {
   if (html) e.innerHTML = html;
   return e;
 };
+
+let carving: Promise<void> = Promise.resolve();
+/** The stone a past life was found in, as a picture. */
+function stonePicture(f: Fossil, size: number, wet = f.era < 6): HTMLCanvasElement {
+  const c = document.createElement('canvas'), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  c.className = 'fs-stone'; c.width = c.height = size * dpr;
+  c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Fossil of a ${FORM_BY_ID[f.form].name}`);
+  c.style.width = c.style.height = size + 'px';
+  // carving takes a few frames: until then there is an empty place for it
+  carving = carving.then(() => new Promise((done) => {
+    const step = () => {
+      const s = prepareFossil(f, wet);
+      if (!s) { requestAnimationFrame(step); return; }
+      c.getContext('2d')!.drawImage(s.open, 0, 0, c.width, c.height);
+      done();
+    };
+    step();
+  }));
+  return c;
+}
 
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -237,6 +259,7 @@ export class UI {
     this.burstBtn.style.setProperty('--cd', String(Math.max(0, p.burstCd / 0.85)));
 
     // hints
+    if (this.game.fossil?.k && this.hintEl.textContent === FOSSIL_HINT) this.hintTimer = Math.min(this.hintTimer, 0.01); // done as asked: out of the way
     if (this.hintTimer > 0) {
       this.hintTimer -= dt;
       if (this.hintTimer <= 0) { this.hintEl.classList.remove('show'); }
@@ -305,8 +328,19 @@ export class UI {
     setTimeout(() => t.remove(), life + 600);
   }
 
+  /** One of your own past lives, read off the stone. It stays longer than other notices: there is something to take in. */
+  private fossilToast(f: Fossil, ago: string, dna: number, wet: boolean) {
+    const t = h('div', 'toast fossil');
+    t.append(stonePicture(f, 92, wet), h('div', 'fs-txt', `<div class="t-k">${ago} · <b>+${dna} DNA</b></div><div class="t-t">${FORM_BY_ID[f.form].name}</div><div class="t-s">${f.fate}</div>`));
+    this.toasts.innerHTML = '';
+    this.toasts.appendChild(t);
+    setTimeout(() => t.classList.add('out'), 7000);
+    setTimeout(() => t.remove(), 7600);
+  }
+
   handleEvent(e: GameEvent) {
     if (e.type === 'hint') this.hint(e.text);
+    else if (e.type === 'fossil') this.fossilToast(e.fossil, e.ago, e.dna, !this.game.env.isLand(e.x, e.y));
     else if (e.type === 'discover') {
       const sp = e.speciesId ? SPECIES_BY_ID[e.speciesId] : undefined;
       if (sp) this.specimenToast(sp, e.dna); else this.toast(e.title, e.sub, e.kind, e.dna);
@@ -952,6 +986,7 @@ export class UI {
 
   private renderRecords(body: HTMLElement) {
     const d = this.game.progress.data, r = d.records;
+    const found = (d.fossils || []).filter((f) => readable(f) && f.found).reverse();
     const deaths = Object.entries(r.deaths).map(([k, v]) => `<span class="chip">${({ predator: 'Eaten', starved: 'Starved', heat: 'Boiled', spines: 'Shredded', toxin: 'Poisoned', suffocated: 'Suffocated', fire: 'Burned' } as Record<string, string>)[k] || k} ×${v}</span>`).join('') || '<span class="muted">—</span>';
     body.innerHTML = `
       <div class="stat-grid">
@@ -964,7 +999,14 @@ export class UI {
         ${r.completed ? `<div><small>Lineages completed</small><b>${r.completed}</b></div>` : ''}
       </div>
       <h4>Fates</h4><div class="chips left">${deaths}</div>
+      ${found.length ? '<h4>Your fossils</h4><div class="fs-shelf"></div>' : ''}
       <h4>Milestones</h4>
       <div class="list">${Object.entries(MILESTONES).map(([id, m]) => `<div class="row-item ${d.milestones[id] ? '' : 'unknown'}"><div class="ri-ic">${d.milestones[id] ? '★' : '☆'}</div><div><div class="c-name">${m.name}</div><div class="c-desc">${m.desc}</div></div></div>`).join('')}</div>`;
+    const shelf = body.querySelector('.fs-shelf');
+    for (const f of found) {
+      const row = h('div', 'fs-row');
+      row.append(stonePicture(f, 84), h('div', '', `<div class="c-tag">Era ${ERAS[f.era - 1].numeral} · ${livesAgo(f, r.runs + 1)} · ${fmtTime(f.time)}</div><div class="c-name">${FORM_BY_ID[f.form].name}</div><div class="c-desc">${f.fate}</div>`));
+      shelf!.appendChild(row);
+    }
   }
 }

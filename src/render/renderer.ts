@@ -13,6 +13,7 @@ import { metaSwapFor } from '../game/game';
 import { fireStrength } from '../sim/environment';
 import { Terrain } from './terrain';
 import { World } from './world';
+import { drawFossil, prepareFossil } from './fossilStone';
 import { drawBoulder, drawVent } from './stone';
 
 interface Snow { x: number; y: number; s: number; d: number; a: number }
@@ -33,6 +34,8 @@ export class Renderer {
   private zw: Record<ZoneId, number> = { shallows: 0, drift: 0, thicket: 0, vents: 0, abyss: 0, land: 0 };
   hurtFlash = 0;
   evolveFlash = 0;
+  /** the side a fossil is being brushed clean from (held while the work goes on) */
+  private fossilFrom = 0;
   time = 0;
   /** environmental layers: molecules, debris, distant life, flow, reactions */
   micro = new Microcosm();
@@ -379,6 +382,22 @@ export class Renderer {
       drawBoulder(ctx, r, era, !!env.land && env.isLand(r.x, r.y));
     }
 
+    // one of your own past lives, lying in its slab
+    const fs = game.fossil;
+    if (fs) {
+      const wet = !env.land || !env.isLand(fs.x, fs.y);
+      const d = fs.r * 1.5;
+      if (fs.x + d < minX || fs.x - d > maxX || fs.y + d < minY || fs.y - d > maxY) prepareFossil(fs.of, wet); // carved while it is out of sight
+      else {
+        const from = Math.atan2(game.player.y - fs.y, game.player.x - fs.x);
+        if (fs.k > 0 && fs.k < 1 && game.state === 'playing') {
+          // the front is brushed on by whoever stands there; grit comes off it
+          if (Math.random() < dt * 14) this.fx.puff(fs.x + Math.cos(from + rand(-0.8, 0.8)) * fs.r * (1 - fs.k), fs.y + Math.sin(from + rand(-0.8, 0.8)) * fs.r * (1 - fs.k), fs.r * 0.22, wet ? '#cfe0d4' : '#d8c49c', 0.22);
+        } else this.fossilFrom = from;
+        drawFossil(ctx, fs.of, wet, fs.x, fs.y, fs.r, fs.k, this.fossilFrom);
+      }
+    }
+
     // chemical reactions blooming in the water
     this.micro.updateReactions(dt, minX, minY, maxX, maxY, game.player.r, game.player.x, game.player.y);
     this.micro.drawReactions(ctx, z);
@@ -526,6 +545,7 @@ export class Renderer {
       else { this.bodyScale = emergeScale(game.metaT, game.metaEra); this.drawPlayer(game, t, dt); this.bodyScale = 1; drawMetamorph(ctx, p, game.metaEra, game.metaT, this.metaOld, t, z); }
     } else {
       this.metaOld = null;
+      if (game.scent) this.drawScent(game, t);
       if (game.state !== 'title' && (p.alive || game.state === 'dead' || game.state === 'descent')) this.drawPlayer(game, t, dt);
     }
 
@@ -679,6 +699,36 @@ export class Renderer {
       for (const th of game.threats) drawArrow(th.x, th.y, '#ff4f6a', clamp(1 - th.d / (p.r * p.stats.sense), 0.35, 1));
       for (const rv of game.revealed) drawArrow(rv.x, rv.y, '#ffd166', 0.8);
     }
+  }
+
+  /**
+   * The smell of a fallen giant (Era IX), reaching the player on the wind: pale wisps that drift in from the side it
+   * lies on. Drawn around the body, not at the screen's edge, so no button or thumb can cover the way to go.
+   */
+  private drawScent(game: Game, t: number) {
+    const g = game.scent, p = game.player;
+    if (!g || !p.alive || game.state !== 'playing' || p.scavengeT > 0) return;
+    const d = Math.hypot(g.x - p.x, g.y - p.y) - g.r;
+    const k = clamp((d / p.r - 5) / 4, 0, 1); // close by, the eyes take over
+    if (k <= 0) return;
+    const ctx = this.ctx, a = Math.atan2(g.y - p.y, g.x - p.x), run = this.still.matches ? 0 : t;
+    ctx.save();
+    ctx.translate(p.x, p.y); ctx.rotate(a);
+    ctx.lineCap = 'round';
+    const SEG = 26, near = p.r * 1.5, far = p.r * 6.6;
+    // three threads of air, gathering toward the nose, with a brighter breath running down each
+    for (let i = 0; i < 3; i++) {
+      const thread = (q: number) => { const u = q / SEG; return [far + (near - far) * u, ((i - 1) * 0.62 * (1 - u * 0.72) + Math.sin(u * 5.5 - run * 1.1 + i * 2.1) * 0.2 * (1 - u * 0.5)) * p.r] as const; };
+      const breath = (run * 0.36 + i * 0.37) % 1.4 - 0.2;
+      for (let q = 0; q < SEG; q++) {
+        const u = (q + 0.5) / SEG, b = this.still.matches ? 0.6 : Math.exp(-(((u - breath) / 0.17) ** 2));
+        const alpha = k * Math.sin(u * Math.PI) ** 0.8 * (0.2 + 0.75 * b);
+        const [x0, y0] = thread(q), [x1, y1] = thread(q + 1);
+        ctx.strokeStyle = rgba('#f8e6c0', alpha); ctx.lineWidth = p.r * (0.03 + 0.05 * b);
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   private drawPlayer(game: Game, t: number, dt: number) {

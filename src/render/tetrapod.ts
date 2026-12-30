@@ -86,6 +86,13 @@ export function drawTetrapod(ctx: CanvasRenderingContext2D, l: Look, r: number, 
     NX[i] = -ty / tl; NY[i] = tx / tl;
   }
 
+  if (o.bones) {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    drawLimbs(ctx, l, r, f, { gait, stride, ground, sprawl, erect, biped, mammal, legLen, alpha, limbCol: '#fff', ink: '#fff', flank: '#fff', t, seed, spd, bones: true });
+    drawSkeleton(ctx, r, f, shell);
+    return;
+  }
+
   // ── colours: hide countershaded from above ──
   const hide = l.membrane, dark = l.inner;
   const flank = mixHex(hide, '#fff6e6', 0.16);
@@ -293,6 +300,7 @@ function bodyPath(ctx: CanvasRenderingContext2D, k: number) {
 interface LimbOpts {
   gait: number; stride: number; ground: number; sprawl: boolean; erect: boolean; biped: boolean; mammal: boolean;
   legLen: number; alpha: number; limbCol: string; ink: string; flank: string; t: number; seed: number; spd: number;
+  bones?: boolean;
 }
 
 /**
@@ -345,6 +353,18 @@ function drawLimbs(ctx: CanvasRenderingContext2D, l: Look, r: number, f: Frame, 
       const wantFwd = lb.fore ? -1 : 1;
       if (px * wantFwd < 0) { px = -px; py = -py; }
       const kx = ax + ux * along + px * h * (sprawl ? 0.8 : 0.55), ky = ay + uy * along + py * h * (sprawl ? 0.8 : 0.55);
+      if (p.bones) {
+        const w = r * (lb.arm ? 0.022 : 0.042), toe = r * (lb.arm ? 0.08 : biped ? 0.17 : 0.13), side1 = side * (NY[i] >= 0 ? 1 : -1);
+        ctx.strokeStyle = ctx.fillStyle = '#fff';
+        // from the girdle to the knee, two bones below it, the joints, and the toes
+        ctx.lineWidth = w * 1.5; ctx.beginPath(); ctx.moveTo(SX[i] + ox * edge * 0.22, SY[i] + oy * edge * 0.22); ctx.lineTo(kx, ky); ctx.stroke();
+        ctx.lineWidth = w * 0.7; ctx.beginPath();
+        for (const q of [-1, 1]) { const nx = -(footY - ky) / (lo || 1) * w * 0.8 * q, ny = (footX - kx) / (lo || 1) * w * 0.8 * q; ctx.moveTo(kx + nx, ky + ny); ctx.lineTo(footX + nx, footY + ny); }
+        for (let k = -2; k <= 2; k++) { const a = k * 0.32 + side1 * 0.15; ctx.moveTo(footX, footY); ctx.lineTo(footX + Math.cos(a) * toe, footY + Math.sin(a) * toe); }
+        ctx.stroke();
+        for (const [x, y] of [[kx, ky], [footX, footY]]) { ctx.beginPath(); ctx.arc(x, y, w * 1.15, 0, TAU); ctx.fill(); }
+        continue;
+      }
       // widths: a thigh has muscle in it; the shin is slender; a raised foot is closer to the eye
       const w0 = r * (lb.arm ? 0.055 : biped ? 0.13 : sprawl ? 0.11 : 0.125) * Math.sqrt(lb.scale) * (l.girth ?? 1) ** 0.5;
       const w1 = w0 * (hooves ? 0.42 : 0.6);
@@ -373,6 +393,48 @@ function drawLimbs(ctx: CanvasRenderingContext2D, l: Look, r: number, f: Frame, 
       ctx.beginPath(); ctx.moveTo(kx + px * w1 * 0.3, ky + py * w1 * 0.3); ctx.lineTo(footX + px * w1 * 0.3, footY + py * w1 * 0.3); ctx.stroke();
       drawFoot(ctx, l, r, footX, footY, side * (NY[i] >= 0 ? 1 : -1), lb, { biped, sprawl, pad, hooves, primate, diggers: diggers && lb.fore, mammal, alpha, ink, col: p.limbCol, near, w: w1 });
     }
+  }
+}
+
+/** Skull, backbone, ribs and girdles along the spine that was just laid out (flat white; the stone gives it light). */
+function drawSkeleton(ctx: CanvasRenderingContext2D, r: number, f: Frame, shell: boolean) {
+  const pt = (s: number, side: number) => {
+    const q = clamp((s / f.L) * K, 0, K - 1e-4), i = Math.floor(q), k = q - i, m = (a: Float32Array) => a[i] + (a[i + 1] - a[i]) * k;
+    const w = m(SW) * side;
+    return [m(SX) + m(NX) * w, m(SY) + m(NY) * w, m(SW)] as const;
+  };
+  const line = (pts: (readonly [number, number, number])[], w: number) => { ctx.lineWidth = w; ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.stroke(); };
+  ctx.strokeStyle = ctx.fillStyle = '#fff';
+  // the skull: its outline, with the orbits, the openings behind them and the nostrils let through to the stone
+  ctx.beginPath();
+  for (let i = 0; i <= 10; i++) { const q = pt((f.headL * 0.94 * i) / 10, 0.9); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+  for (let i = 10; i >= 0; i--) { const q = pt((f.headL * 0.94 * i) / 10, -0.9); ctx.lineTo(q[0], q[1]); }
+  ctx.closePath(); ctx.fill();
+  ctx.globalCompositeOperation = 'destination-out';
+  for (const side of [-1, 1]) for (const [u, k, size] of [[0.56, 0.52, 0.27], [0.84, 0.4, 0.17], [0.16, 0.34, 0.1]]) {
+    const q = pt(f.headL * u, k * side);
+    ctx.beginPath(); ctx.ellipse(q[0], q[1], f.headW * size * 1.15, f.headW * size, 0, 0, TAU); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  // vertebrae: neck, back, and a tail that thins to nothing
+  const step = r * 0.105;
+  for (let s = f.headL * 1.02; s < f.L * 0.985; s += step * (s > f.sHip ? 0.92 : 1)) {
+    const tail = clamp((s - f.sHip) / Math.max(1, f.L - f.sHip), 0, 1), q = pt(s, 0), w = Math.max(r * 0.014, r * 0.05 * (1 - tail * 0.85));
+    ctx.beginPath(); ctx.arc(q[0], q[1], w, 0, TAU); ctx.fill();
+    const reach = Math.min(0.5, (w * 1.9) / Math.max(1e-3, q[2]));
+    line([pt(s + step * 0.2, -reach), q, pt(s + step * 0.2, reach)], w * 0.6);
+  }
+  // ribs (a turtle's are fused into its shell, and reach the rim)
+  const n = shell ? 9 : 12, from = f.sShoulder - f.torsoL * 0.02, to = shell ? f.sHip : f.sHip - f.torsoL * 0.16;
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1), s = from + (to - from) * u, out = shell ? 0.94 : 0.62 + 0.26 * Math.sin(u * Math.PI);
+    for (const side of [-1, 1]) line([pt(s, 0), pt(s + r * 0.01, out * 0.45 * side), pt(s + r * 0.06, out * 0.85 * side), pt(s + r * 0.13, out * side)], r * (shell ? 0.05 : 0.03));
+  }
+  if (shell) for (const side of [-1, 1]) line(Array.from({ length: 13 }, (_, i) => pt(from + ((to - from + r * 0.1) * i) / 12, 0.95 * side)), r * 0.06);
+  // shoulder blades and hips
+  for (const side of [-1, 1]) {
+    line([pt(f.sShoulder - r * 0.05, 0.3 * side), pt(f.sShoulder + r * 0.16, 0.5 * side)], r * 0.07);
+    line([pt(f.sHip - r * 0.16, 0.36 * side), pt(f.sHip, 0.26 * side), pt(f.sHip + r * 0.14, 0.4 * side)], r * 0.075);
   }
 }
 

@@ -298,6 +298,13 @@ export class Audio {
     this.noise(1.2, 5200, 0.015, 4, 'bandpass', 1.4);
   }
   /** Regions and milestones: a softer three-note chime. */
+  /** An old life comes up out of the rock: a dry knock of stone, then its own first note answered from very far down. */
+  fossil() {
+    if (!this.ctx) return;
+    this.noise(0.12, 900, 0.09, 3, 'bandpass', 0.6);
+    this.tone(110, 0.5, 2.6, 0.09, 'sine', 0.02);
+    [0, 3, 7].forEach((s, i) => setTimeout(() => this.ctx && this.tone(330 * Math.pow(2, s / 12), 1, 2.2, 0.045, 'sine', 0.03), 260 + i * 240));
+  }
   chime() {
     if (!this.ctx) return;
     [0, 7, 12].forEach((s, i) => setTimeout(() => this.ctx && this.tone(660 * Math.pow(2, s / 12), 1, 0.9, 0.05, 'sine', 0.01), i * 90));

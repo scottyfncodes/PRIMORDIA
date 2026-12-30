@@ -557,8 +557,8 @@ export const SPECIES: SpeciesDef[] = [
     id: 'carcass', name: 'Fallen Titan', latin: 'Titanosauria, post mortem', category: 'harmless',
     desc: 'One of the last giants, dead where it fell. In a starving world, a mountain of meat and marrow: everything that can tear or crack comes to it.',
     eras: [9], size: [1500, 2400], speed: 0, accel: 0, diet: 'none', sight: 2, aggression: 0, schooling: 0, fear: 0, sessile: true, carrion: true,
-    defenses: [], energy: 0, growth: 0, dna: 60, hp: 9000, bite: 0, habitat: 'land',
-    zones: { land: 0.9 }, weight: 0.5,
+    defenses: [], energy: 0, growth: 0, dna: 120, hp: 9000, bite: 0, habitat: 'land',
+    zones: { land: 0.9 }, weight: 0.15,
     look: baseLook({ body: 'carcass', membrane: '#a88a6c', inner: '#5a2622', glow: '#efe2c4' }),
   }),
   S({

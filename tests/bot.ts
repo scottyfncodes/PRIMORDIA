@@ -73,6 +73,8 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
         if (score < bd) { bd = score; best = o; }
       }
     }
+    // …and one out of sight can be smelled
+    if (g.scent) { const score = Math.hypot(g.scent.x - p.x, g.scent.y - p.y) / 4000; if (score < bd) { bd = score; best = g.scent; } }
     if (!best) {
       let nd = Infinity;
       for (const n of g.world.nutrients) {

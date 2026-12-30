@@ -10,6 +10,7 @@ import { ERAS, formFor, leapChoices, MAX_PLAYABLE_ERA, type FormDef } from './er
 import { archetypeWeights } from './traits';
 import { restoreInto, type RunSnapshot } from './save';
 import { Descent, stopsOf, type Stop } from './descent';
+import { buried, FOSSIL_HINT, livesAgo, type Fossil } from './fossils';
 
 export type GameState = 'title' | 'playing' | 'paused' | 'evolve' | 'leap' | 'metamorph' | 'summit' | 'dead' | 'descent';
 
@@ -52,7 +53,8 @@ export type GameEvent =
   | { type: 'tongue'; x1: number; y1: number; x2: number; y2: number }
   | { type: 'revive'; x: number; y: number }
   | { type: 'grow'; stage: number }
-  | { type: 'scavenge'; x: number; y: number; r: number; done: boolean }
+  | { type: 'fossil'; x: number; y: number; fossil: Fossil; ago: string; dna: number }
+  | { type: 'scavenge'; x: number; y: number; r: number; done: boolean; dna?: number }
   | { type: 'impact' }
   | { type: 'descend'; stop: number; of: number; era: number; full: boolean };
 
@@ -90,6 +92,8 @@ export function winterFor(era: number, growthFrac: number) {
 const FIRST_CHANGE = 12;
 /** …and every change is lived in for a while before the next one offers itself (the helix can be tapped any time). */
 const CHANGE_REST = 14;
+/** The slab a past life lies in: its radius (× the era's birth size), the seconds it takes to uncover, and when it turns up. */
+const FOSSIL_R = 2.4, FOSSIL_DIG = 2.2, FOSSIL_AFTER = 35;
 /** Gentle Tides assist: damage and metabolic drain multipliers. */
 const ASSIST_DAMAGE = 0.6;
 const ASSIST_DRAIN = 0.8;
@@ -173,6 +177,12 @@ export class Game {
   dangerDir = 0;
   threats: { x: number; y: number; d: number }[] = [];
   revealed: { x: number; y: number; rare: boolean }[] = [];
+  /** the nearest fallen giant (Era IX): death carries on the wind, and any nose can follow it */
+  scent: Organism | null = null;
+  /** one of your own past lives, lying in the rock of this era: `k` is how much of it has been uncovered (0..1) */
+  fossil: { of: Fossil; x: number; y: number; r: number; k: number } | null = null;
+  /** seconds until the rock of this era gives one up */
+  private fossilT = 0;
   viewR = 400;
   frontierShown = false;
   leapBlockedHint = false;
@@ -223,6 +233,7 @@ export class Game {
     this.pendingLeapForm = null;
     this.leapBlockedHint = false;
     this.restUntil = 0;
+    this.fossil = null; this.fossilT = FOSSIL_AFTER;
     this.events.length = 0;
     this.viewR = Math.max(this.viewR, p.r * 24);
     this.world.cx = p.x; this.world.cy = p.y; this.world.viewR = this.viewR;
@@ -258,6 +269,7 @@ export class Game {
     this.frontierShown = false;
     this.leapBlockedHint = false;
     this.restUntil = FIRST_CHANGE;
+    this.fossil = null; this.fossilT = FOSSIL_AFTER;
     this.events.length = 0;
     this.hintsShown.clear();
     this.world.cx = this.player.x; this.world.cy = this.player.y;
@@ -303,6 +315,7 @@ export class Game {
   startAttract() {
     this.state = 'title';
     this.descent = null;
+    this.fossil = null;
     this.env.setScale(1);
     this.shapeWorld(1);
     this.world.reset(ERAS[0]);
@@ -349,8 +362,59 @@ export class Game {
     this.metabolism(dt);
     p.updateSize(dt);
     this.progression(dt);
+    this.updateFossil(dt);
     this.progress.tick(dt);
     if (p.hp <= 0) this.die();
+  }
+
+  /**
+   * A fossil of a past life. It is laid ahead of you a little way into each era, turns up ahead
+   * again if you wander away from it (so it can be met without a marker), and is uncovered by staying beside it.
+   */
+  private updateFossil(dt: number) {
+    const p = this.player;
+    let s = this.fossil;
+    if (!s) {
+      if (this.fossilT < 0 || (this.fossilT -= dt) > 0) return;
+      const of = buried(this.progress.data.fossils, p.eraIndex);
+      if (!of) return;
+      s = { of, x: 0, y: 0, r: p.era.minR * FOSSIL_R, k: 0 };
+      if (!this.layFossil(s)) { this.fossilT = 1; return; }
+      this.fossil = s;
+    }
+    const d = Math.hypot(s.x - p.x, s.y - p.y);
+    if (d > this.viewR * 2.6) {
+      // read already: leave it to the rock. Passed by, or never met: it turns up ahead again
+      if (s.k >= 1) { this.fossil = null; this.fossilT = -1; } else this.layFossil(s);
+      return;
+    }
+    if (!s.k && d < p.r * 7 && !this.progress.data.fossils!.some((f) => f.found)) this.hint('!fossil', FOSSIL_HINT, true);
+    if (s.k >= 1 || d > s.r + p.r * 1.2) return;
+    s.k = Math.min(1, s.k + dt / FOSSIL_DIG);
+    if (s.k < 1) return;
+    // an old life pays a part of the next change
+    const offers = this.offers.length ? this.offers : this.newOffers();
+    const dna = offers.length ? Math.max(5, Math.round(Math.min(...offers.map((o) => o.cost)) * 0.35)) : 20;
+    this.progress.unearth(s.of);
+    this.restUntil = Math.max(this.restUntil, this.run.time + 7.5); // read the stone before the next change opens over it
+    this.gainDna(dna);
+    this.events.push({ type: 'fossil', x: s.x, y: s.y, fossil: s.of, ago: livesAgo(s.of, this.progress.data.records.runs + 1), dna });
+  }
+
+  /** Put the stone just out of sight, ahead of where the player is heading, on ground it can be walked (or swum) to. */
+  private layFossil(s: { x: number; y: number; r: number }): boolean {
+    const p = this.player, env = this.env;
+    const way = Math.hypot(p.vx, p.vy) > p.maxSpeed * 0.1 ? Math.atan2(p.vy, p.vx) : rand(0, TAU);
+    for (let k = 0; k < 24; k++) {
+      const a = way + rand(-1, 1) * (0.35 + k * 0.12), d = this.viewR * rand(1.15, 1.6);
+      const x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d, m = s.r * 2;
+      if (x < m || y < m || x > env.w - m || y > env.h - m) continue;
+      if (env.land && (p.onLand ? !this.world.walkable(x, y) : env.isLand(x, y))) continue;
+      if (env.rocks.some((r) => Math.hypot(r.x - x, r.y - y) < r.r + s.r * 1.3) || env.vents.some((v) => Math.hypot(v.x - x, v.y - y) < v.r * 2 + s.r)) continue;
+      s.x = x; s.y = y;
+      return true;
+    }
+    return false;
   }
 
   /** Era IX–X: the sky clears as the survivors grow; wildfires flare on the land, drift and burn out. */
@@ -724,19 +788,25 @@ export class Game {
     const p = this.player, st = p.stats, e = p.era;
     const k = st.scavenge;
     p.energy = Math.min(p.maxEnergy, p.energy + p.maxEnergy * 0.07 * Math.sqrt(k) * dt);
-    p.growth += e.growthNeeded * 0.0045 * k * dt;
-    o.hp -= o.maxHp * 0.055 * Math.sqrt(k) * dt;
+    p.growth += e.growthNeeded * 0.006 * k * dt;
+    // the marrow of the genes comes a quarter of the body at a time, so a meal cut short still paid for the risk
+    const quarter = Math.ceil((o.hp / o.maxHp) * 4);
+    o.hp -= o.maxHp * 0.07 * Math.sqrt(k) * dt;
+    if (Math.ceil((Math.max(0, o.hp) / o.maxHp) * 4) < quarter) {
+      const dna = Math.round(o.sp.dna / 4);
+      this.gainDna(dna);
+      this.events.push({ type: 'scavenge', x: o.x, y: o.y, r: o.r, done: false, dna });
+    }
     o.hurtT = 0.1;
     const first = p.scavengeT <= 0;
     p.scavengeT = 0.25;
     this.observe(o);
     if (first) {
       this.events.push({ type: 'scavenge', x: o.x, y: o.y, r: o.r, done: false });
-      this.hint('!carrion', st.scavenge > 1 ? 'Your carrion gut makes short work of the dead' : 'A fallen giant: stay pressed against it to feed. A Carrion Gut feeds you twice as fast', true);
+      this.hint('!carrion', st.scavenge > 1 ? 'Your carrion gut makes short work of the dead' : 'A fallen giant: stay pressed against it to feed. The smell carries, and hunters will follow it', true);
     }
     if (o.hp <= 0) {
       this.world.kill(o, false);
-      this.gainDna(Math.round(o.sp.dna * 0.5));
       this.run.eaten++;
       this.progress.eatSpecies(o.sp.id);
       this.events.push({ type: 'scavenge', x: o.x, y: o.y, r: o.r, done: true });
@@ -992,6 +1062,15 @@ export class Game {
         this.revealed.push({ x: o.x, y: o.y, rare: true });
       }
     }
+    this.scent = null;
+    if (p.eraIndex === 9) {
+      let sd = Infinity;
+      for (const o of this.world.organisms) {
+        if (!o.alive || !o.sp.carrion || o.dyingT >= 0) continue;
+        const d = Math.hypot(o.x - p.x, o.y - p.y);
+        if (d < sd) { sd = d; this.scent = o; }
+      }
+    }
     const dangerR = p.r * 6;
     this.danger = nearest === Infinity ? 0 : clamp(1 - nearest / dangerR, 0, 1);
     if (this.danger > 0.2) this.safeT = 0; else this.safeT += dt;
@@ -1156,13 +1235,14 @@ export class Game {
     }
     p.breath = 1;
     this.world.setEra(p.era);
+    this.fossil = null; this.fossilT = FOSSIL_AFTER;
     this.world.cx = p.x; this.world.cy = p.y;
     // the camera pulls back after a leap; size the spawn bubble for the new body
     this.viewR = p.eraIndex >= 9 ? p.r * 24 : Math.max(this.viewR, p.r * 24);
     this.world.viewR = this.viewR;
     this.world.collideRocks(p);
     if (renewed) this.world.populate(p.x, p.y, p.r * 8);
-    if (p.eraIndex === 9) this.hint('!winter', 'The sky is black with ash and the cold is coming. Stay small, stay fed — the fallen giants will feed you', true);
+    if (p.eraIndex === 9) this.hint('!winter', 'The sky is black with ash and the cold is coming. Stay small, stay fed — follow the scent of the fallen giants: they will feed you', true);
     if (p.eraIndex === 10) this.hint('!mammals', 'Rain has come back, and with it forests, rivers and a world of warm-blooded life', true);
     this.progress.reachEra(p.eraIndex);
     const first = this.progress.discoverForm(p.form.id);
@@ -1227,7 +1307,7 @@ export class Game {
     if (this.state !== 'dead' && this.state !== 'summit') return;
     this.ended = { player: this.player, run: this.run, best: this.finalizeRun(), complete };
     this.descent = new Descent(stopsOf(this.player.history), complete);
-    this.danger = 0; this.threats.length = 0; this.revealed.length = 0;
+    this.danger = 0; this.threats.length = 0; this.revealed.length = 0; this.scent = null; this.fossil = null;
     this.state = 'descent';
   }
 
@@ -1286,6 +1366,9 @@ export class Game {
     // record form reached at death too
     if (p.eraIndex === 1) this.progress.discoverForm('protocell');
     this.progress.data.lastLineage = p.history.map((h) => h.formId);
-    return this.progress.endRun(this.run.time, this.run.dna, this.run.eaten, this.run.cause || 'starved');
+    const best = this.progress.endRun(this.run.time, this.run.dna, this.run.eaten, this.run.cause || 'starved');
+    // nothing is left of a cell that never lived long enough to change
+    if (p.mutationCount) this.progress.bury({ era: p.eraIndex, form: p.form.id, traits: { ...p.traits }, fate: this.run.cause === 'complete' ? 'Lived to its full size, and looked back.' : this.run.causeDetail, time: this.run.time });
+    return best;
   }
 }

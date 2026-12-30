@@ -100,6 +100,37 @@
      "text": "years ago"
     }
    ]
+  },
+  {
+   "name": "a past life can be found in the rock",
+   "requirement": "later lives come across fossils of earlier ones",
+   "steps": [
+    {
+     "click": "#t-start"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "assert": "(()=>{const g=window.__primordia.game;g.progress.data.records.runs=3;g.progress.data.fossils=[{run:2,era:1,form:'protocell',traits:{flagellum:1},fate:'Nothing left to burn.',time:90}];g.fossilT=0;return g.state==='playing'})()"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "assert": "(()=>{const g=window.__primordia.game,f=g.fossil;if(!f)return false;f.x=g.player.x+f.r*0.8;f.y=g.player.y;f.k=0.6;return true})()"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "expect": ".toast.fossil",
+     "text": "Two lives ago"
+    },
+    {
+     "assert": "window.__primordia.game.progress.data.fossils[0].found===true"
+    }
+   ]
   }
  ]
 }

@@ -2,7 +2,7 @@ import { clamp, rand, TAU, weightedPick, dist2 } from '../engine/math';
 import { SpatialGrid } from '../engine/spatial';
 import { Environment, ZONES, type ZoneId } from './environment';
 import { Nutrient, Organism, type Body } from './entities';
-import { SPECIES, type SpeciesDef } from './species';
+import { SPECIES, SPECIES_BY_ID, type SpeciesDef } from './species';
 import type { EraDef } from '../game/eras';
 
 /** What the ecosystem needs to know about the player. */
@@ -34,6 +34,8 @@ const MAX_ORGANISMS = 140;
 const DNA_MOTE = [2, 1, 2, 3, 4, 5, 6, 8, 8, 9];
 /** Land vegetation kept around the player whatever the herds are doing (×(1 − winter) in the impact winter). */
 const PLANT_FLOOR = 8;
+/** How far away the next fallen giant lies in the impact winter (× the view radius): a walk through the ash, not a step. */
+const GIANT_WALK = [1.5, 2.4];
 const MAX_NUTRIENTS = 420;
 
 /** Can predator `a` swallow `b`? (NPC rules) */
@@ -226,6 +228,9 @@ export class World {
     return Math.round(150 * z.nutrients * (1 - 0.3 * this.env.winter));
   }
 
+  /** a giant that has been torn open: the smell draws every hunter on land toward it */
+  opened: Organism | null = null;
+
   countAlive() { let c = 0; for (const o of this.organisms) if (o.alive) c++; return c; }
   countNutrients() { let c = 0; for (const n of this.nutrients) if (n.active) c++; return c; }
 
@@ -252,13 +257,41 @@ export class World {
     }
   }
 
+  /** Dry land at (x, y), and dry land all the way there from the observer (one already in the water swims to the shore). */
+  walkable(x: number, y: number): boolean {
+    if (!this.env.isLand(x, y)) return false;
+    if (!this.env.isLand(this.cx, this.cy)) return true;
+    for (let i = 1; i < 12; i++) if (!this.env.isLand(this.cx + ((x - this.cx) * i) / 12, this.cy + ((y - this.cy) * i) / 12)) return false;
+    return true;
+  }
+
+  /** The impact winter is a crossing from one fallen giant to the next: there is always another out there, and opening one brings company. */
+  private manageGiants() {
+    let giant = false, hunter = false;
+    for (const o of this.organisms) {
+      if (!o.alive || o.dyingT >= 0) continue;
+      if (o.sp.carrion) giant = true;
+      else if (o.sp.category === 'predator' && this.env.isLand(o.x, o.y)) hunter = true;
+    }
+    const { carcass, monitor } = SPECIES_BY_ID;
+    for (let k = 0; !giant && k < 8; k++) {
+      const p = this.ringPoint(this.viewR * GIANT_WALK[0], this.viewR * GIANT_WALK[1]);
+      if (!this.walkable(p.x, p.y) || this.insideRock(p.x, p.y, carcass.size[1])) continue;
+      giant = !!this.spawnOrganism(carcass, p.x, p.y);
+    }
+    if (this.opened && !hunter) {
+      const p = this.ringPoint(this.viewR * 1.1, this.viewR * 1.3);
+      if (this.env.isLand(p.x, p.y) && !this.insideRock(p.x, p.y, monitor.size[1])) this.spawnOrganism(monitor, p.x, p.y);
+    }
+  }
+
   private manageSpawns() {
     const ar = this.activeRadius;
     const despawnR2 = (ar * 1.35) ** 2;
     let alive = 0;
     for (const o of this.organisms) {
       if (!o.alive) continue;
-      if (o.dyingT < 0 && dist2(o.x, o.y, this.cx, this.cy) > despawnR2) { o.alive = false; continue; }
+      if (o.dyingT < 0 && dist2(o.x, o.y, this.cx, this.cy) > despawnR2 * (o.sp.carrion ? 4 : 1)) { o.alive = false; continue; }
       alive++;
     }
     for (const n of this.nutrients) {
@@ -279,6 +312,7 @@ export class World {
         if (sp && this.spawnOrganism(sp, p.x, p.y)) plants++;
       }
     }
+    if (this.era.index === 9) this.manageGiants();
     while (alive < target && tries++ < 4) {
       const p = this.ringPoint(this.viewR * 1.15, ar);
       this.trySpawnAt(p.x, p.y);
@@ -314,8 +348,11 @@ export class World {
     }
 
     // carcasses rot: scraps fall away from them for scavengers (and the player) to find
+    this.opened = null;
     for (const o of this.organisms) {
-      if (!o.alive || !o.sp.carrion || o.dyingT >= 0 || Math.random() > dt * 0.5) continue;
+      if (!o.alive || !o.sp.carrion || o.dyingT >= 0) continue;
+      if (o.hp < o.maxHp * 0.92) this.opened = o;
+      if (Math.random() > dt * 0.5) continue;
       if (dist2(o.x, o.y, this.cx, this.cy) > this.activeRadius ** 2) continue;
       const a = rand(0, TAU), d = o.r * rand(0.6, 1.1);
       const n = this.spawnNutrient(o.x + Math.cos(a) * d, o.y + Math.sin(a) * d, 'scrap', 1);
@@ -464,6 +501,10 @@ export class World {
           o.wanderA += (Math.random() - 0.5) * dt * 2.2;
           dx = Math.cos(o.wanderA); dy = Math.sin(o.wanderA);
           speedK = sp.sessile ? 0 : 0.32;
+          if (this.opened && sp.category === 'predator' && sp.habitat && sp.habitat !== 'water' && o.restT <= 0) {
+            const ax = this.opened.x - o.x, ay = this.opened.y - o.y, d = Math.hypot(ax, ay) || 1;
+            if (d > this.opened.r + o.r * 2) { dx = ax / d; dy = ay / d; o.wanderA = Math.atan2(dy, dx); speedK = 0.75; }
+          }
           break;
         }
       }

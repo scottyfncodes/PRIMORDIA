@@ -1,4 +1,5 @@
 import type { ZoneId } from '../sim/environment';
+import { layDown, type Fossil } from './fossils';
 
 /** Persistent discovery progress across runs. Never grants permanent power. */
 export interface SaveData {
@@ -23,6 +24,8 @@ export interface SaveData {
   tutorialDone: boolean;
   /** form ids of the most recent life's lineage (for the Tree of Life) */
   lastLineage?: string[];
+  /** lives already lived, lying in the rock for a later one to find (optional: older saves lack it) */
+  fossils?: Fossil[];
 }
 
 export const freshSave = (): SaveData => ({
@@ -147,5 +150,11 @@ export class Progress {
     this.flush();
     return best;
   }
+  /** The life that just ended is laid down in the rock (call after endRun has counted it). */
+  bury(f: Omit<Fossil, 'run'>) {
+    this.data.fossils = layDown(Array.isArray(this.data.fossils) ? this.data.fossils : [], { ...f, run: this.data.records.runs });
+    this.flush();
+  }
+  unearth(f: Fossil) { f.found = true; this.flush(); }
   reset() { const settings = this.data.settings; this.data = freshSave(); this.data.settings = settings; this.flush(); }
 }

@@ -420,6 +420,15 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 @keyframes eracard { 0% { opacity: 0; transform: translateY(10px); filter: blur(6px); } 14% { opacity: 1; transform: none; filter: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
 #hud.dim #era-card, #hud.dim #scalebar { opacity: 0; }
 
+/* a past life found in the rock */
+.toast.fossil { display: grid; grid-template-columns: 92px 1fr; gap: 6px; align-items: center; padding: 4px 16px 4px 4px; background: rgba(12, 14, 12, 0.92); animation: specIn 0.8s cubic-bezier(.2, .9, .3, 1); }
+.toast.fossil .t-k { color: #e6d3a6; }
+.toast.fossil .t-t { font-size: 19px; }
+.toast.fossil .t-s { font-size: 13px; color: rgba(236, 228, 208, 0.86); text-wrap: pretty; }
+.fs-stone { display: block; }
+.fs-shelf { display: grid; gap: 2px; }
+.fs-row { display: grid; grid-template-columns: 84px 1fr; gap: 10px; align-items: center; text-align: left; }
+
 /* new species: a specimen card */
 .toast.specimen { display: grid; grid-template-columns: 46px 1fr; gap: 10px; align-items: center; padding: 5px 18px 5px 5px; border-radius: 99px; animation: specIn 0.6s cubic-bezier(.2, .9, .3, 1.15); }
 .toast.specimen .t-k { color: var(--gold); }
@@ -601,7 +610,7 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
   .leap-inner h2 { font-size: 34px; }
 }
 @media (min-width: 520px) { .plates { grid-template-columns: repeat(4, 1fr); } }
-@media (prefers-reduced-motion: reduce) { .hm-sheet { transform: none; transition: none; } .reticle svg { animation: none; } #era-card.show, .toast.specimen, .sp-art::after { animation-duration: 0.01s; } }
+@media (prefers-reduced-motion: reduce) { .hm-sheet { transform: none; transition: none; } .reticle svg { animation: none; } #era-card.show, .toast.specimen, .toast.fossil, .sp-art::after { animation-duration: 0.01s; } }
 
 /* ── short landscape phones: keep every menu reachable ── */
 @media (orientation: landscape) and (max-height: 500px) {

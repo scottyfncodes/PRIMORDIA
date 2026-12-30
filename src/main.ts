@@ -265,7 +265,15 @@ function handleEvents() {
         fx.burst(p.x, p.y, 16, '#c9a8ff', p.r * 3, p.r * 0.1);
         audio.grow(e.stage);
         break;
+      case 'fossil':
+        fx.ring(e.x, e.y, p.r * 0.8, p.r * 4, '#f4e4bc', 1.3);
+        fx.gene(p.x, p.y, 14, ['#ffd166', '#f4e4bc'], p.r * 3.4, 1.3);
+        fx.text(p.x, p.y - p.r * 1.5, `+${e.dna} DNA`, '#ffd166', textSize * 1.1);
+        audio.fossil();
+        if (haptics) buzz([15, 60, 25]);
+        break;
       case 'scavenge':
+        if (e.dna) { fx.gene((e.x + p.x) / 2, (e.y + p.y) / 2, 8, ['#ffd166', '#efe2c4'], p.r * 2.4, 0.9); fx.text(p.x, p.y - p.r * 1.4, `+${e.dna} DNA`, '#ffd166', textSize * 1.1); }
         if (e.done) { fx.debris(e.x, e.y, 14, '#e8dcc0', e.r * 0.8); audio.eat(1); }
         else { fx.debris((e.x + p.x) / 2, (e.y + p.y) / 2, 4, '#7a2a24', p.r * 0.5); audio.eat(0.6); }
         break;

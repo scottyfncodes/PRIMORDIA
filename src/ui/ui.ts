@@ -1,12 +1,13 @@
 import type { Game, GameEvent } from '../game/game';
 import { MILESTONES } from '../game/game';
-import { ABILITY_INFO, TRAITS, TRAIT_BY_ID, type AbilityId, type Archetype, type Offer } from '../game/traits';
+import { ABILITY_INFO, forkQuestion, TRAITS, TRAIT_BY_ID, wayPast, type AbilityId, type Archetype, type Offer } from '../game/traits';
 import { ARCHETYPE_INFO, ERAS, FORMS, FORM_BY_ID, FORM_GIFTS, MAX_PLAYABLE_ERA, formFor, type FormDef } from '../game/eras';
 import { buildPlayerLook, type Player } from '../game/player';
 import { SPECIES, SPECIES_BY_ID, type SpeciesDef } from '../sim/species';
 import { zoneInfo, ZONES, type ZoneId } from '../sim/environment';
 import { HeroCell } from './heroCell';
 import { PreviewCanvas, previewScale, staticPreview } from './preview';
+import { fmtAgo } from '../game/descent';
 import { behaviour, characteristics, cladeOf, habitat, relations, specimenNo } from '../game/codex';
 import type { Audio } from '../engine/audio';
 import type { Input } from '../engine/input';
@@ -53,6 +54,8 @@ export interface UiCallbacks {
   onContinue: () => void;
   savedRun: () => RunSnapshot | null;
   onRestart: () => void;
+  /** a finished lineage chooses to look back */
+  onLookBack: () => void;
   onQuitToTitle: () => void;
   onSaveAndExit: () => void;
 }
@@ -87,6 +90,8 @@ export class UI {
   private scaleEl = $('scalebar');
   private eraCard = $('era-card');
   private scaleKey = '';
+  private fall = $('descent');
+  private fallKey = '';
   private hintTimer = 0;
   private hintQueue: string[] = [];
   private last = { e: -1, hp: -1, g: -1, dna: -1, form: '', era: -1, evolve: false, zone: '' };
@@ -100,16 +105,25 @@ export class UI {
     const openEvolve = (e: Event) => {
       e.preventDefault(); e.stopPropagation();
       if (this.game.state !== 'playing') return;
-      if (this.game.leapAvailable) this.game.openLeap();
-      else if (this.game.offers.length) this.game.openEvolve();
+      this.tapHelix();
     };
     this.dnaBtn.addEventListener('touchstart', openEvolve, { passive: false });
     this.dnaBtn.addEventListener('mousedown', openEvolve);
     const pause = (e: Event) => { e.preventDefault(); e.stopPropagation(); this.togglePause(); };
     $('pause-btn').addEventListener('touchstart', pause, { passive: false });
     $('pause-btn').addEventListener('mousedown', pause);
-    this.input.onPause = () => this.togglePause();
-    this.input.onEvolveKey = () => { if (this.game.state === 'playing') { if (this.game.leapAvailable) this.game.openLeap(); else this.game.openEvolve(); } };
+    this.input.onPause = () => { if (this.game.state === 'descent') this.game.skipDescent(); else this.togglePause(); };
+    // a tap anywhere hurries the fall home (not in its first moments: thumbs are still fighting for the last life)
+    this.fall.addEventListener('click', () => { if (this.game.state === 'descent' && this.fallAge > 0.5) this.game.skipDescent(); });
+    this.input.onEvolveKey = () => { if (this.game.state === 'playing') this.tapHelix(); };
+  }
+
+  /** The helix does the largest thing it can: leap, evolve, or look back over a finished lineage. */
+  private tapHelix() {
+    const g = this.game;
+    if (g.leapAvailable) g.openLeap();
+    else if (g.summitAvailable && !g.evolveAvailable) g.openSummit();
+    else if (g.offers.length) g.openEvolve();
   }
 
   private pressFx(el: HTMLElement) {
@@ -148,6 +162,8 @@ export class UI {
   }
 
   updateHud(dt: number) {
+    if (this.game.state === 'descent') { this.followDescent(dt); return; }
+    if (this.game.state === 'playing' && !this.fall.hidden) this.fall.hidden = true;
     const g = this.game, p = g.player, L = this.last;
     const e = Math.round((p.energy / p.maxEnergy) * 200) / 2;
     if (e !== L.e) { L.e = e; this.energyFill.style.transform = `scaleX(${e / 100})`; this.energyFill.parentElement!.classList.toggle('low', e < 22); }
@@ -170,7 +186,7 @@ export class UI {
         this.growthLabel.textContent = gf >= 100 ? (need > 0 ? `Fully grown · ${need} more mutation${need > 1 ? 's' : ''} to leap` : `Ready for Era ${next.numeral}`) : `Grow ${Math.floor(gf)}% → Era ${next.numeral} · ${next.name}`;
         this.growthFill.parentElement!.classList.toggle('full', gf >= 100);
       } else {
-        this.growthLabel.textContent = gf >= 100 ? 'Fully grown · the frontier of the known' : `Grow ${Math.floor(gf)}% → full size`;
+        this.growthLabel.textContent = gf >= 100 ? 'Fully grown · look back whenever you are ready' : `Grow ${Math.floor(gf)}% → full size`;
       }
     }
     // mutations toward the next leap, as pips beside the growth bar
@@ -191,12 +207,14 @@ export class UI {
       if (gained) { this.dnaBtn.classList.remove('gain'); void this.dnaBtn.offsetWidth; this.dnaBtn.classList.add('gain'); }
     }
     const leap = g.leapAvailable;
-    const evolve = g.evolveAvailable || leap;
-    if (evolve !== L.evolve || leap !== this.leapShown) {
+    const home = g.summitAvailable && !g.evolveAvailable;
+    const evolve = g.evolveAvailable || leap || home;
+    const ready = leap ? 'Leap' : home ? 'Look back' : 'Evolve';
+    if (evolve !== L.evolve || leap !== this.leapShown || this.dnaReady.textContent !== ready) {
       L.evolve = evolve; this.leapShown = leap;
       this.dnaBtn.classList.toggle('ready', evolve);
       this.dnaBtn.classList.toggle('leap', leap);
-      this.dnaReady.textContent = leap ? 'Leap' : 'Evolve';
+      this.dnaReady.textContent = ready;
     }
     if (p.form.name !== L.form || p.eraIndex !== L.era) {
       L.form = p.form.name; L.era = p.eraIndex;
@@ -276,7 +294,7 @@ export class UI {
   toast(title: string, sub: string, kind: string, dna: number) {
     const compact = kind === 'species';
     const t = h('div', `toast ${kind} ${compact ? 'compact' : ''}`);
-    const label = kind === 'species' ? 'New species' : kind === 'zone' ? 'Region discovered' : kind === 'milestone' ? 'Milestone' : kind === 'mutation' ? 'Mutation' : 'Discovery';
+    const label = kind === 'species' ? 'New species' : kind === 'zone' ? 'Region discovered' : kind === 'milestone' ? 'Milestone' : 'Discovery';
     t.innerHTML = compact
       ? `<span class="t-k">${label}</span><span class="t-t">${title}</span>${dna ? `<b class="t-d">+${dna}</b>` : ''}`
       : `<div class="t-k">${label}${dna ? ` · <b>+${dna} DNA</b>` : ''}</div><div class="t-t">${title}</div><div class="t-s">${sub}</div>`;
@@ -295,10 +313,6 @@ export class UI {
     }
     else if (e.type === 'leap') this.showEraCard(e.era);
     else if (e.type === 'grow') { const g = this.growthFill.parentElement!; g.classList.remove('stage'); void g.offsetWidth; g.classList.add('stage'); }
-    else if (e.type === 'mutation') {
-      const t = TRAIT_BY_ID[e.traitId];
-      this.toast(t.levels[e.level - 1].name, e.first ? 'New mutation discovered' : 'Mutation acquired', 'mutation', 0);
-    }
   }
 
   // ───────────────────────── screens ─────────────────────────
@@ -340,6 +354,7 @@ export class UI {
 
   showTitle() {
     this.previews = [];
+    this.fall.hidden = true;
     this.showHud(false);
     const d = this.game.progress.data;
     const saved = this.cb.savedRun();
@@ -477,10 +492,11 @@ export class UI {
     const g = this.game, p = g.player;
     const el = h('div', 'evolve-screen');
     const first = p.mutationCount === 0;
+    const ask = forkQuestion(g.offers);
     el.innerHTML = `
       <div class="evolve-head">
-        <div class="ev-k">${first ? 'Your first mutation' : 'Evolution'}</div>
-        <h2>Choose an adaptation</h2>
+        <div class="ev-k">${ask ? 'A fork in the lineage' : first ? 'Your first mutation' : 'Evolution'}</div>
+        <h2>${ask ?? 'Choose an adaptation'}</h2>
         <div class="ev-dna"><span class="helix-ic"></span><b>${p.dna}</b> DNA</div>
       </div>
       <div class="offers scroll"></div>
@@ -488,10 +504,14 @@ export class UI {
         <button class="btn ghost" id="ev-later">Not yet — keep collecting</button>
       </div>`;
     const wrap = el.querySelector('.offers')!;
+    const fork = h('div', 'fork');
+    if (ask) wrap.appendChild(fork);
     g.offers.forEach((o: Offer, i) => {
+      const side = !!ask && i < 2;
+      if (ask && i === 2) wrap.appendChild(h('div', 'fork-else', 'or leave it open for now'));
       const lv = o.trait.levels[o.level - 1];
       const afford = p.dna >= o.cost;
-      const card = h('button', `offer ${afford ? '' : 'locked'} cat-${o.trait.category.toLowerCase()}`) as HTMLButtonElement;
+      const card = h('button', `offer ${side ? 'side' : ''} ${afford ? '' : 'locked'} cat-${o.trait.category.toLowerCase()}`) as HTMLButtonElement;
       const traits = { ...p.traits, [o.trait.id]: o.level };
       const look = buildPlayerLook(traits, p.eraIndex, p.form);
       const discovered = (g.progress.data.mutations[o.trait.id] || 0) >= o.level;
@@ -503,6 +523,7 @@ export class UI {
           <div class="o-bio">${o.trait.bio}</div>
           <ul class="o-pros">${lv.pros.map((x) => `<li>${x}</li>`).join('')}</ul>
           <ul class="o-cons">${lv.cons.map((x) => `<li>${x}</li>`).join('')}</ul>
+          ${side ? `<div class="o-shut">${g.offers[1 - i].trait.levels[0].name} will never grow</div>` : ''}
           ${afford ? '' : `<div class="o-need">${o.cost - p.dna} more DNA needed</div>`}
           <div class="o-cost ${afford ? '' : 'short'}" aria-label="Costs ${o.cost} DNA"><span class="helix-ic"></span>${o.cost}</div>
         </div>`;
@@ -513,7 +534,7 @@ export class UI {
         if (!afford) { card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); return; }
         if (g.chooseMutation(i)) this.closeScreen();
       });
-      wrap.appendChild(card);
+      (side ? fork : wrap).appendChild(card);
     });
     el.querySelector('#ev-later')!.addEventListener('click', () => { this.audio.ui(); g.closeEvolve(true); this.closeScreen(); });
     this.open('evolve', el);
@@ -569,72 +590,118 @@ export class UI {
     this.open('leap', el);
   }
 
-  // ───────────────────────── death summary ─────────────────────────
-  showDeath() {
-    this.previews = [];
-    const g = this.game, p = g.player, r = g.run;
-    const best = g.finalizeRun();
-    const el = h('div', 'panel-screen death');
-    const traits = p.traitOrder.map((id) => `<span class="chip">${TRAIT_BY_ID[id].icon} ${TRAIT_BY_ID[id].levels[p.traits[id] - 1].name}</span>`).join('') || '<span class="muted">None — evolution was waiting</span>';
-    const disc = r.discoveries.length ? r.discoveries.map((d) => `<span class="chip gold">${d}</span>`).join('') : '<span class="muted">Nothing new this time</span>';
-    const ms = r.milestones.filter((m) => MILESTONES[m]).map((m) => `<span class="chip">${MILESTONES[m].name}</span>`).join('') || '<span class="muted">—</span>';
-    el.innerHTML = `
-      <div class="panel wide"><div class="death-scroll scroll">
-        <div class="ev-k">Life ended</div>
-        <h2>${r.causeDetail}</h2>
-        <div class="death-org"></div>
-        <div class="pause-name">${p.form.name} <span class="muted">Era ${p.era.numeral} · ${ARCHETYPE_INFO[p.archetype].name}</span></div>
-        <div class="stat-grid">
-          <div><small>Survived</small><b>${fmtTime(r.time)}</b>${best.time ? '<em>New best</em>' : ''}</div>
-          <div><small>Organisms eaten</small><b>${r.eaten}</b>${best.eaten ? '<em>New best</em>' : ''}</div>
-          <div><small>DNA gathered</small><b>${r.dna}</b>${best.dna ? '<em>New best</em>' : ''}</div>
-          <div><small>Regions</small><b>${r.zones.size}/5</b></div>
-        </div>
-        <h3>Your lineage</h3><div class="death-ribbon"></div>
-        <h3>Mutations</h3><div class="chips">${traits}</div>
-        <h3>New discoveries</h3><div class="chips">${disc}</div>
-        <h3>Milestones</h3><div class="chips">${ms}</div>
-        <p class="muted tip">${this.deathTip(r.cause)}</p>
-        </div><div class="death-foot">
-        <button class="btn primary" id="d-again">Evolve Again</button>
-        <div class="row">
-          <button class="btn ghost" id="d-codex">Codex</button>
-          <button class="btn ghost" id="d-title">Title</button>
-        </div>
-      </div></div>`;
-    this.open('death', el);
-    const pc = new PreviewCanvas(p.look, 'pause-canvas', 0.26);
-    el.querySelector('.death-org')!.appendChild(pc.canvas);
-    this.previews.push(pc);
-    el.querySelector('.death-ribbon')!.appendChild(this.lineageRibbon(p));
-    el.querySelector('#d-again')!.addEventListener('click', () => { this.audio.ui(); this.cb.onRestart(); });
-    el.querySelector('#d-codex')!.addEventListener('click', () => { this.audio.ui(); this.showCodex(() => this.showDeathAgain()); });
-    el.querySelector('#d-title')!.addEventListener('click', () => { this.audio.ui(); this.cb.onQuitToTitle(); });
-    this.deathEl = el;
+  // ───────────────────────── the way home ─────────────────────────
+  private fallAge = 0;
+  /** What happened, written over the place it happened. */
+  showEpitaph() {
+    this.fall.hidden = false;
+    this.fall.className = 'epitaph';
+    this.caption('', this.game.run.causeDetail, '', '');
+    this.fallCap.style.opacity = '1';
   }
-  private deathEl: HTMLElement | null = null;
-  private showDeathAgain() {
-    if (!this.deathEl) return this.showTitle();
-    const el = this.deathEl;
+  showDescent() {
     this.closeScreen();
-    this.current = 'death';
-    this.screens.appendChild(el);
-    const pc = new PreviewCanvas(this.game.player.look, 'pause-canvas', 0.26);
-    const holder = el.querySelector('.death-org')!;
-    holder.innerHTML = '';
-    holder.appendChild(pc.canvas);
-    this.previews.push(pc);
+    this.showHud(true); // only the scale bar shows: it runs from metres to micrometres on the way down
+    this.fall.hidden = false;
+    this.fallKey = ''; this.fallAge = 0;
+  }
+  private fallCap = document.querySelector('#descent .dc-cap') as HTMLElement;
+  private caption(ago: string, form: string, era: string, genes: string) {
+    const [a, f, e, g] = Array.from(this.fallCap.children) as HTMLElement[];
+    a.textContent = ago; f.textContent = form; e.textContent = era; g.innerHTML = genes;
+  }
+  /** Each frame of the fall: the clock runs back, the names of the ancestors pass, and home brings the summary. */
+  private followDescent(dt: number) {
+    const d = this.game.descent!;
+    if (this.current === 'home' || this.current === 'codex') return;
+    this.fallAge += dt;
+    if (d.settled) { this.showSummary(); return; }
+    const s = d.stop, key = String(d.i);
+    this.fallCap.style.opacity = d.caption.toFixed(2);
+    if (!d.i && !d.full) return; // the epitaph is still up
+    if (key !== this.fallKey) {
+      this.fallKey = key;
+      this.fall.className = '';
+      const first = d.last && !s.gained.length;
+      const count = new Map<string, number>();
+      for (const id of s.gained) count.set(id, (count.get(id) || 0) + 1);
+      this.caption('', d.last ? 'One cell' : s.form.name, first ? 'Where every life begins' : `Era ${ERAS[s.era - 1].numeral} · ${ERAS[s.era - 1].name}`,
+        d.full ? [...count.keys()].map((id) => `<span>${TRAIT_BY_ID[id].name}</span>`).join('') : '');
+    }
+    (this.fallCap.firstElementChild as HTMLElement).textContent = fmtAgo(d.mya);
   }
 
-  private deathTip(cause: string) {
+  /** Fully grown in the last era: go on living, or follow the whole lineage home. */
+  showSummit() {
+    this.previews = [];
+    const g = this.game, p = g.player;
+    const el = h('div', 'leap-screen summit');
+    el.innerHTML = `
+      <div class="leap-inner">
+        <div class="ev-k">Fully grown · Era ${p.era.numeral}</div>
+        <h2>You came a long way</h2>
+        <div class="sm-org"></div>
+        <p class="leap-sub">Somewhere in the branches a primate is turning its hand over, looking at it. Behind both of you is the same single cell.</p>
+        <button class="btn primary big" id="sm-back">Look back</button>
+        <button class="btn ghost" id="sm-stay">Keep living</button>
+        <p class="leap-note">Looking back completes this life. If you stay, the helix will bring you here again.</p>
+      </div>`;
+    const pc = new PreviewCanvas(p.look, 'pause-canvas', 0.26);
+    el.querySelector('.sm-org')!.appendChild(pc.canvas);
+    this.previews.push(pc);
+    el.querySelector('#sm-back')!.addEventListener('click', () => { this.audio.ui(); this.cb.onLookBack(); });
+    el.querySelector('#sm-stay')!.addEventListener('click', () => { this.audio.ui(); g.stay(); this.closeScreen(); });
+    this.open('leap', el);
+  }
+
+  /** The life just lived, told beside the cell that is about to live the next one. */
+  private showSummary() {
+    const { player: p, run: r, best, complete } = this.game.ended!;
+    this.fall.hidden = true;
+    this.showHud(false);
+    const el = h('div', 'home');
+    const chips = (list: string[], cls = '') => list.map((x) => `<span class="chip ${cls}">${x}</span>`).join('');
+    const block = (title: string, body: string) => (body ? `<h3>${title}</h3><div class="chips left">${body}</div>` : '');
+    const tip = complete ? '' : this.deathTip(r.cause, p);
+    const fig = (n: string, label: string, isBest: boolean) => `<div><b>${n}</b><small>${label}</small>${isBest ? '<em>Best yet</em>' : ''}</div>`;
+    el.innerHTML = `
+      <div class="hm-sheet">
+        <div class="hm-scroll scroll">
+          <div class="ev-k">Your ${p.form.name} · ${complete ? 'Eras I to X' : `Era ${p.era.numeral}`}</div>
+          <h2>${r.causeDetail}</h2>
+          <div class="hm-figs">${fig(fmtTime(r.time), 'lived', best.time)}${fig(String(r.eaten), 'eaten', best.eaten)}${fig(String(r.dna), 'DNA', best.dna)}</div>
+          ${tip ? `<p class="tip">${tip}</p>` : ''}
+          <div class="hm-ribbon"></div>
+          <details class="hm-more"><summary>What this life found</summary>
+            ${block('New species', chips(r.discoveries, 'gold'))}
+            ${block('Milestones', chips(r.milestones.filter((m) => MILESTONES[m]).map((m) => MILESTONES[m].name)))}
+            ${block('Mutations', chips(p.traitOrder.map((id) => TRAIT_BY_ID[id].levels[p.traits[id] - 1].name)))}
+          </details>
+        </div>
+        <div class="hm-foot">
+          <button class="btn primary" id="d-again">Begin again</button>
+          <div class="hm-links"><button id="d-codex">Codex</button><button id="d-title">Title</button></div>
+        </div>
+      </div>`;
+    this.previews = [];
+    this.open('home', el);
+    const ribbon = this.lineageRibbon(p);
+    el.querySelector('.hm-ribbon')!.appendChild(ribbon);
+    ribbon.scrollLeft = ribbon.scrollWidth;
+    el.querySelector('#d-again')!.addEventListener('click', () => { this.audio.ui(); this.cb.onRestart(); });
+    el.querySelector('#d-codex')!.addEventListener('click', () => { this.audio.ui(); this.showCodex(() => { this.closeScreen(); this.current = 'home'; this.screens.appendChild(el); }); });
+    el.querySelector('#d-title')!.addEventListener('click', () => { this.audio.ui(); this.cb.onQuitToTitle(); });
+  }
+
+  private deathTip(cause: string, p: Player) {
     switch (cause) {
-      case 'predator': return 'Tip: red-haloed cells are hunting you. A flash of brighter glow means they are about to strike — Burst sideways. Membranes, spines and toxins all change how predators treat you.';
-      case 'starved': return 'Tip: every movement burns energy. Nutrient-rich regions like the Thermal Vents and Biofilm Thicket feed you faster — and Photosynthesis lets light feed you.';
-      case 'heat': return 'Tip: vent cores are scalding. A Protective Membrane or Contractile Vacuole lets you feast on vent nutrients safely.';
-      case 'spines': return 'Tip: spiny cells hurt to touch unless you have a Protective Membrane — or Pseudopods to engulf them whole.';
-      case 'toxin': return 'Tip: toxic prey hurts to eat. Pellicle Plates make you immune.';
-      case 'fire': return 'Tip: wildfires drift with the wind and burn out. Their glow and smoke give you warning — keep clear, or evolve Digging Claws and Burrow until the front has passed.';
-      case 'suffocated': return 'Tip: dry land is safe from sea hunters, but you can only hold your breath so long. Lungs and Keratin Skin let you stay ashore.';
+      case 'predator': return 'A red halo is something hunting you, and it flares just before the strike. Burst sideways, not away.';
+      case 'starved': return p.eraIndex <= 5 ? 'Every movement burns energy. The Thermal Vents and the Biofilm Thicket are the richest waters.' : 'Every movement burns energy. Rest where nothing hunts you, and move only toward food.';
+      case 'heat': return 'Vent cores are scalding. A Protective Membrane or a Contractile Vacuole lets you feed there safely.';
+      case 'spines': return `Barbs hurt until you are twice the size of whatever carries them. ${wayPast(['membrane', 'pseudopods'], p.traits, p.eraIndex, 'Until then, go around')}.`;
+      case 'toxin': return 'Some prey is poison. Chemoreceptors blunt it; Pellicle Plates, grown from a Protective Membrane, make you immune.';
+      case 'fire': return 'Wildfires drift with the wind and burn out. Their glow and smoke give you warning — keep clear, or evolve Digging Claws and Burrow until the front has passed.';
+      case 'suffocated': return 'Dry land is safe from sea hunters, but you can only hold your breath so long. Lungs and Keratin Skin let you stay ashore.';
       default: return '';
     }
   }
@@ -882,7 +949,7 @@ export class UI {
 
   private renderRecords(body: HTMLElement) {
     const d = this.game.progress.data, r = d.records;
-    const deaths = Object.entries(r.deaths).map(([k, v]) => `<span class="chip">${({ predator: 'Eaten', starved: 'Starved', heat: 'Boiled', spines: 'Shredded', toxin: 'Poisoned', suffocated: 'Suffocated' } as Record<string, string>)[k] || k} ×${v}</span>`).join('') || '<span class="muted">—</span>';
+    const deaths = Object.entries(r.deaths).map(([k, v]) => `<span class="chip">${({ predator: 'Eaten', starved: 'Starved', heat: 'Boiled', spines: 'Shredded', toxin: 'Poisoned', suffocated: 'Suffocated', fire: 'Burned' } as Record<string, string>)[k] || k} ×${v}</span>`).join('') || '<span class="muted">—</span>';
     body.innerHTML = `
       <div class="stat-grid">
         <div><small>Lives lived</small><b>${r.runs}</b></div>
@@ -891,6 +958,7 @@ export class UI {
         <div><small>Most eaten</small><b>${r.mostEaten}</b></div>
         <div><small>Total eaten</small><b>${r.totalEaten}</b></div>
         <div><small>Furthest era</small><b>${ERAS[d.maxEra - 1].numeral}</b></div>
+        ${r.completed ? `<div><small>Lineages completed</small><b>${r.completed}</b></div>` : ''}
       </div>
       <h4>Fates</h4><div class="chips left">${deaths}</div>
       <h4>Milestones</h4>

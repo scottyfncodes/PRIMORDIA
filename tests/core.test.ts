@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { SpatialGrid } from '../src/engine/spatial';
-import { deriveStats, generateOffers, isEligible, TRAITS, TRAIT_BY_ID, dominantArchetype } from '../src/game/traits';
+import { canStillGrow, deriveStats, forkQuestion, generateOffers, isEligible, wayPast, TRAITS, TRAIT_BY_ID, dominantArchetype } from '../src/game/traits';
 import { buildPlayerLook } from '../src/game/player';
 import { ERAS, formFor, FORMS, MAX_PLAYABLE_ERA } from '../src/game/eras';
 import { Progress, type KV } from '../src/game/progress';
 import { Game } from '../src/game/game';
+import { fmtAgo, stopsOf } from '../src/game/descent';
+import { restoreInto } from '../src/game/save';
 import { SPECIES, SPECIES_BY_ID } from '../src/sim/species';
 import { cladeOf } from '../src/game/codex';
 import { shadeVolume } from '../src/render/tetrapod';
@@ -55,13 +57,49 @@ describe('traits', () => {
     expect(isEligible(TRAIT_BY_ID.fronds, {}, 4)).toBe(false);
     expect(isEligible(TRAIT_BY_ID.fronds, { photosynthesis: 1 }, 4)).toBe(true);
   });
-  it('offers are diverse and eligible', () => {
-    for (let i = 0; i < 50; i++) {
-      const offers = generateOffers({}, 1);
-      expect(offers).toHaveLength(3);
-      expect(new Set(offers.map((o) => o.trait.category)).size).toBe(3);
-      for (const o of offers) expect(o.trait.era).toBe(1);
+  it('the first cell is asked three questions, both answers equally affordable, and each answer is final', () => {
+    const asked: (string | null)[] = [];
+    const traits: Record<string, number> = {};
+    for (let i = 0; i < 3; i++) {
+      const offers = generateOffers(traits, 1);
+      asked.push(forkQuestion(offers));
+      const [a, b] = offers;
+      expect(a.cost).toBe(b.cost);
+      expect(offers.length).toBeLessThanOrEqual(3);
+      traits[a.trait.id] = 1;
+      expect(isEligible(b.trait, traits, 1)).toBe(false);
+      expect(canStillGrow(b.trait.id, traits)).toBe(false);
     }
+    expect(asked).toEqual(['How will it move?', 'How will it feed?', 'How will it stay alive?']);
+    expect(forkQuestion(generateOffers(traits, 1))).toBeNull();
+  });
+  it('in every era offers are eligible and distinct, and a door that would close is shown beside the one closing it', () => {
+    for (let era = 1; era <= MAX_PLAYABLE_ERA; era++) for (let i = 0; i < 60; i++) {
+      const traits: Record<string, number> = { cilia: 1, pseudopods: 1, membrane: 1 };
+      if (i % 2) traits.photosynthesis = 1; // a life saved before the forks existed
+      const offers = generateOffers(traits, era);
+      expect(offers.length).toBeGreaterThan(0);
+      expect(offers.length).toBeLessThanOrEqual(3);
+      expect(new Set(offers.map((o) => o.trait.id)).size).toBe(offers.length);
+      for (const o of offers) {
+        expect(isEligible(o.trait, traits, era)).toBe(true);
+        const rivals = (o.trait.excludes || []).filter((r) => !traits[o.trait.id] && !traits[r] && isEligible(TRAIT_BY_ID[r], traits, era));
+        if (rivals.length) expect(offers.some((q) => rivals.includes(q.trait.id)), `${o.trait.id} without its rival`).toBe(true);
+      }
+    }
+  });
+  it('closing a door works from both sides', () => {
+    for (const t of TRAITS) for (const r of t.excludes || []) expect(TRAIT_BY_ID[r].excludes, `${r} should exclude ${t.id}`).toContain(t.id);
+  });
+  it('a life saved with both sides of a fork keeps them and can still improve both', () => {
+    expect(isEligible(TRAIT_BY_ID.flagellum, { flagellum: 1, cilia: 1 }, 2)).toBe(true);
+    expect(isEligible(TRAIT_BY_ID.cilia, { flagellum: 1, cilia: 1 }, 2)).toBe(true);
+  });
+  it('advice never names a mutation this body can no longer grow', () => {
+    expect(wayPast(['membrane', 'pseudopods'], {}, 1, 'x')).toContain('Pseudopods');
+    expect(wayPast(['membrane', 'pseudopods'], { photosynthesis: 1 }, 1, 'x')).not.toContain('Pseudopods');
+    expect(wayPast(['membrane', 'pseudopods'], { photosynthesis: 1, sensory: 1 }, 1, 'Go around')).toBe('Go around');
+    expect(wayPast(['pseudopods'], { pseudopods: 1 }, 1, 'x')).toContain('Engulf');
   });
   it('dominant archetype reflects choices', () => {
     expect(dominantArchetype({ membrane: 2 })).toBe('defender');
@@ -966,5 +1004,94 @@ describe('body shading', () => {
         expect(x * -0.655 + y * -0.756 > 0).toBe(f.light);
       }
     }
+  });
+});
+
+describe('the way home', () => {
+  const still = { mx: 0, my: 0, burst: false, abilities: {} };
+  const grownTo = (era: number) => {
+    const g = new Game();
+    g.newRun();
+    g.player.addTrait('cilia');
+    for (let e = 2; e <= era; e++) { g.state = 'leap'; g.pendingLeapForm = formFor(e, 'opportunist'); g.confirmLeap(); }
+    return g;
+  };
+  const kill = (g: Game) => { g.damage(1e9, 'predator', SPECIES_BY_ID.shark); g.update(1 / 60, still); expect(g.state).toBe('dead'); };
+  const settle = (g: Game, seconds = 60) => { const eras: number[] = []; for (let i = 0; i < seconds * 60 && !g.descent!.settled; i++) { g.update(1 / 60, still); if (eras[eras.length - 1] !== g.player.eraIndex) eras.push(g.player.eraIndex); } return eras; };
+
+  it('a new cell swims and feeds before it is asked to change', () => {
+    const g = new Game();
+    g.newRun();
+    g.player.dna = 500;
+    for (let i = 0; i < 60 * 8; i++) g.update(1 / 60, still);
+    expect(g.state).toBe('playing');
+  });
+  it('a death falls back through every ancestor to the first cell, and that cell is the next life', () => {
+    const g = grownTo(6);
+    kill(g);
+    const { player, run } = g;
+    g.beginDescent();
+    expect(settle(g)).toEqual([6, 5, 4, 3, 2, 1]);
+    // the finished life is kept whole for the summary, and written down once
+    expect(g.ended).toMatchObject({ player, run, complete: false });
+    expect(player.eraIndex).toBe(6);
+    expect(run.causeDetail).toMatch(/^Consumed by an? /);
+    expect(g.progress.data.records.runs).toBe(1);
+    expect(g.progress.data.records.deaths.predator).toBe(1);
+    const cell = g.player;
+    expect(cell.traits).toEqual({});
+    expect(g.env.scale).toBe(1);
+    expect(g.env.land).toBe(false);
+    g.beginLife();
+    expect(g.state).toBe('playing');
+    expect(g.player).toBe(cell);
+    expect(g.run.time).toBe(0);
+    for (let i = 0; i < 120; i++) g.update(1 / 60, still);
+    expect(g.state).toBe('playing');
+  });
+  it('can be skipped at any moment and still ends at the first cell', () => {
+    const g = grownTo(8);
+    kill(g);
+    g.beginDescent();
+    g.update(1 / 60, still);
+    g.skipDescent();
+    expect(g.descent!.last).toBe(true);
+    settle(g, 4);
+    expect(g.descent!.settled).toBe(true);
+    expect(g.player.eraIndex).toBe(1);
+  });
+  it('a lineage fully grown in the last era can stay, or look back and be complete without dying', () => {
+    const g = grownTo(MAX_PLAYABLE_ERA);
+    g.player.growth = g.player.era.growthNeeded;
+    g.openSummit();
+    expect(g.state).toBe('summit');
+    g.stay();
+    expect(g.state).toBe('playing');
+    g.openSummit();
+    g.lookBack();
+    expect(g.state).toBe('descent');
+    expect(g.descent!.full).toBe(true);
+    expect(settle(g)).toEqual([10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+    const r = g.progress.data.records;
+    expect(r.completed).toBe(1);
+    expect(r.deaths).toEqual({});
+  });
+  it('the clock runs back smoothly from one age to the next', () => {
+    const g = grownTo(4);
+    kill(g);
+    g.beginDescent();
+    let last = 0;
+    for (let i = 0; i < 60 * 30 && !g.descent!.settled; i++) { const m = g.descent!.mya; expect(m).toBeGreaterThanOrEqual(last - 1e-6); last = m; g.update(1 / 60, still); }
+    expect(fmtAgo(last)).toBe('3.8 billion years ago');
+    expect(fmtAgo(365)).toBe('365 million years ago');
+  });
+  it('lives saved before the lineage was recorded still find their way home', () => {
+    const g = grownTo(5);
+    const s = snapshot(g);
+    delete s.player.history;
+    const old = new Game();
+    old.newRun();
+    restoreInto(old, s);
+    expect(stopsOf(old.player.history).map((x) => x.era)).toEqual([5, 1, 1]);
   });
 });

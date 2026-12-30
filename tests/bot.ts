@@ -51,6 +51,7 @@ export function runBot(strategy: Strategy, maxSeconds: number, seed = 1, startEr
       continue;
     }
     if (g.state === 'leap') { g.confirmLeap(); if (p.eraIndex === 2) era2 = g.run.time; if (p.eraIndex === 3) era3 = g.run.time; if (p.eraIndex === 4) era4 = g.run.time; if (p.eraIndex === 5) era5 = g.run.time; if (p.eraIndex === 6) era6 = g.run.time; if (p.eraIndex === 9) era9 = g.run.time; if (p.eraIndex === 10) era10 = g.run.time; continue; }
+    if (g.state === 'summit') { g.stay(); continue; }
     if (g.state === 'dead') break;
     // steering
     const near = g.world.queryOrganisms(p.x, p.y, p.r * 12, tmp);

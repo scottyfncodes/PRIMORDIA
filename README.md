@@ -16,6 +16,10 @@ A mobile-first evolutionary survival arcade game. Begin as a single cell in a pr
 ## Evolving
 Eat to grow; each quarter of growth is a visible step. Spend DNA on mutations that change both body and behaviour. When fully grown with enough mutations, the helix becomes **Leap**: choose between two branches of the tree of life (each body plan carries an inherited gift), then watch the metamorphosis: endosymbiosis, cell division, gastrulation, a backbone, limbs, an egg that cracks from within, a crown of feathers.
 
+**Forks.** The first cell is asked three questions: how will it move (Flagellum or Cilia), how will it feed (Pseudopods or Chloroplasts), how will it stay alive (Protective Membrane or Chemoreceptors). Each answer closes the other for good, so there are eight possible first cells and a lineage is somebody from its first minute. Later forks (hooves or grasping hands, bone armour or hollow bones…) are shown the same way: a choice that closes a door always appears beside the door it closes.
+
+**The way home** (`src/game/descent.ts`). Every life ends by falling back through itself. The view enters the body and finds the ancestor it came from inside, then that one's ancestor, while the date runs back and the scale bar shrinks from metres to micrometres, until a single cell is left. That cell is the next life: *Begin again* starts it where it floats. A lineage that reaches full size in Era X is offered the same journey unhurried, as its ending: **Look back**, or keep living. A tap skips it; with reduced motion the bodies give way to one another without the flight.
+
 ## Assets made with GITCRAFT
 | Asset | Tool | Source | Output |
 |---|---|---|---|
@@ -78,7 +82,7 @@ GITCRAFT only reads the traces. These are simulated lives: a diagnostic instrume
 | Simulation | `src/sim/` | environment fields (zones, light, currents, heat, thicket density), species data, pooled organisms & nutrients, ecosystem AI |
 | Gameplay | `src/game/` | player, data-driven mutation traits, eras & forms, progression, persistence |
 | Rendering | `src/render/` | Canvas 2D over a WebGL2 world shader: procedural organism drawing, parallax background, land terrain with baked plant sprites, cached glow sprites, pooled particles |
-| UI | `src/ui/` | DOM HUD and menus (evolution chamber, era leap, field-journal codex, tree of life, lineage ribbon, death summary) |
+| UI | `src/ui/` | DOM HUD and menus (evolution chamber, era leap, field-journal codex, tree of life, lineage ribbon, the way home) |
 
 Species taxonomy for the Codex lives in `src/game/codex.ts` (one clade entry per species; everything else is derived).
 

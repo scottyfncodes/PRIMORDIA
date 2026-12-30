@@ -16,6 +16,8 @@ export interface SaveData {
     mostEaten: number;
     totalEaten: number;
     deaths: Record<string, number>;
+    /** lineages that reached full size in the last era and looked back (optional: older saves lack it) */
+    completed?: number;
   };
   settings: { sound: boolean; music: boolean; controls: 'joystick' | 'drag'; haptics: boolean; assist: boolean };
   tutorialDone: boolean;
@@ -140,7 +142,8 @@ export class Progress {
     r.bestTime = Math.max(r.bestTime, time);
     r.bestDna = Math.max(r.bestDna, dna);
     r.mostEaten = Math.max(r.mostEaten, eaten);
-    r.deaths[cause] = (r.deaths[cause] || 0) + 1;
+    if (cause === 'complete') r.completed = (r.completed || 0) + 1;
+    else r.deaths[cause] = (r.deaths[cause] || 0) + 1;
     this.flush();
     return best;
   }

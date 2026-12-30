@@ -244,7 +244,7 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 .seg button.on { background: rgba(92, 242, 214, 0.2); color: var(--ink); }
 
 .s-pause .btn.small { margin-top: 10px; }
-.pause-org, .death-org { display: flex; justify-content: center; }
+.pause-org, .sm-org { display: flex; justify-content: center; }
 .pause-canvas { width: 170px; height: 140px; }
 .pause-name { font-family: var(--display); font-weight: 400; font-size: 21px; line-height: 1.2; }
 .pause-name .muted { display: block; font-family: var(--sans); font-size: 13px; margin-top: 4px; }
@@ -260,10 +260,6 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 .stat-grid small { display: block; font-size: 13px; color: var(--muted); }
 .stat-grid b { font-family: var(--display); font-size: 25px; font-weight: 400; line-height: 1.2; font-variant-numeric: lining-nums tabular-nums; }
 .stat-grid em { font-style: normal; font-size: 13px; color: var(--gold); margin-left: 8px; }
-.death .panel { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-.death-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 22px 20px 16px; }
-.death-foot { flex: none; padding: 4px 20px 16px; border-top: 1px solid var(--hair); }
-.death h2 { font-size: 26px; margin-top: 4px; }
 .tip { font-size: 14px; line-height: 1.5; margin: 18px 0 0; }
 
 /* evolution chamber */
@@ -273,7 +269,7 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 .evolve-head h2 { margin: 1px 0 0; font-family: var(--display); font-weight: 400; font-variation-settings: 'opsz' 72; font-size: 27px; line-height: 1.12; }
 .ev-dna { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); padding-bottom: 3px; white-space: nowrap; }
 .ev-dna b { color: var(--gold); font-size: 18px; font-weight: 600; }
-.offers { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; display: grid; gap: 9px; align-content: start; padding: 14px 0 6px; max-width: 860px; width: 100%; margin: 0 auto; }
+.offers { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; align-content: start; padding: 14px 0 6px; max-width: 860px; width: 100%; margin: 0 auto; }
 .offer {
   position: relative; display: grid; grid-template-columns: 88px 1fr; gap: 12px; text-align: left; padding: 12px; border-radius: 12px;
   background: rgba(9, 38, 48, 0.88); box-shadow: inset 0 0 0 1px var(--line);
@@ -310,6 +306,25 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 .o-need { font-size: 13px; color: #ffb3a8; margin-top: 5px; }
 .evolve-foot { flex: none; max-width: 400px; width: 100%; margin: 0 auto; }
 .evolve-foot .btn { margin-top: 6px; }
+
+/* a fork: two bodies side by side, and only one of them will ever exist */
+.fork { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.offer.side { grid-template-columns: 1fr; align-content: start; justify-items: center; gap: 8px; padding: 12px 12px 14px; }
+.offer.side .o-art, .offer.side .o-canvas { width: 116px; height: 116px; }
+.offer.side .o-art { justify-self: center; margin: 0; }
+.offer.side .o-body { width: 100%; height: 100%; display: flex; flex-direction: column; }
+.offer.side .o-top { display: none; }
+.offer.side .o-name { text-align: center; text-wrap: balance; }
+.offer.side .o-bio { display: none; }
+.offer.side .o-cost { top: 12px; right: 12px; }
+.offer.side .o-pros { margin-top: 8px; }
+.o-shut { margin-top: auto; padding-top: 10px; font-family: var(--display); font-style: italic; font-size: 14px; color: rgba(255, 189, 178, 0.9); text-align: center; text-wrap: balance; }
+/* nothing else on offer: the question stands alone in the middle of the screen */
+.offers:has(> .fork:only-child) { align-content: center; }
+.offers > .fork:only-child { grid-column: 1 / -1; width: 100%; max-width: 640px; margin: 0 auto; }
+.sm-org { margin: 6px 0; }
+.sm-org .pause-canvas { width: 280px; height: 210px; }
+.fork-else { text-align: center; font-family: var(--display); font-style: italic; font-size: 15px; color: var(--muted); padding: 4px 0 0; }
 
 /* leap: two branches of the tree */
 .leap-screen { display: flex; align-items: flex-start; justify-content: center; background: radial-gradient(ellipse at 50% 0%, rgba(38, 30, 74, 0.94), rgba(3, 9, 18, 0.97) 70%); padding: calc(var(--sat) + 18px) 14px calc(var(--sab) + 16px); text-align: center; overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -368,7 +383,9 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 @media (min-width: 720px) {
   .offers { grid-template-columns: repeat(3, 1fr); }
   .offer { grid-template-columns: 1fr; align-content: start; padding: 16px; }
-  .o-art, .o-canvas { width: 150px; height: 150px; }
+  .fork { grid-column: span 2; }
+  .fork-else { display: none; }
+  .o-art, .o-canvas, .offer.side .o-art, .offer.side .o-canvas { width: 150px; height: 150px; }
   .o-art { justify-self: center; margin-top: 18px; }
   .o-bio { -webkit-line-clamp: 4; }
   .cards { grid-template-columns: 1fr 1fr; }
@@ -410,7 +427,60 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 @keyframes sweep { 90% { opacity: 1; } to { transform: rotate(360deg); opacity: 0; } }
 @keyframes specIn { from { opacity: 0; transform: translateY(-12px) scale(0.94); filter: blur(4px); } }
 
-/* lineage ribbon (pause / death) */
+/* ── the way home: a life ends, and the view falls back through its ancestors to the first cell ── */
+#hud.falling > :not(#scalebar) { display: none; }
+#hud.falling::before { opacity: 0; }
+#hud.falling #scalebar { opacity: 0.95; }
+#hud.falling #scalebar i { transition: none; }
+#descent { position: absolute; inset: 0; z-index: 4; }
+#descent[hidden] { display: none; }
+#descent.epitaph { pointer-events: none; }
+.dc-cap { position: absolute; left: 24px; right: 24px; bottom: calc(var(--sab) + 13%); text-align: center; pointer-events: none; text-shadow: 0 1px 3px rgba(1, 10, 16, 0.8), 0 0 26px rgba(1, 10, 16, 0.75); }
+.dc-cap::before { content: ''; position: absolute; z-index: -1; left: -24px; right: -24px; top: -70px; bottom: calc(-13vh - 60px); background: linear-gradient(rgba(1, 10, 16, 0), rgba(1, 10, 16, 0.62) 34%, rgba(1, 10, 16, 0.7)); }
+#descent.epitaph .dc-cap::before { top: -50px; bottom: -50px; left: 0; right: 0; background: radial-gradient(closest-side, rgba(1, 10, 16, 0.66), rgba(1, 10, 16, 0)); }
+.dc-ago { font-size: 15px; font-weight: 500; color: var(--gold); font-variant-numeric: tabular-nums; }
+.dc-form { font-family: var(--display); font-weight: 300; font-variation-settings: 'opsz' 144; font-size: clamp(34px, 10vw, 60px); line-height: 1.04; margin-top: 4px; text-wrap: balance; }
+.dc-era { font-family: var(--display); font-style: italic; font-weight: 300; font-size: 17px; color: rgba(228, 250, 245, 0.9); margin-top: 8px; }
+.dc-genes { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; max-width: 420px; margin: 10px auto 0; font-size: 14px; color: rgba(228, 250, 245, 0.82); }
+#descent.epitaph .dc-cap { bottom: auto; top: 18%; }
+#descent.epitaph .dc-form { animation: epitaph 0.9s ease 0.2s both; font-size: clamp(27px, 7.6vw, 44px); line-height: 1.14; }
+@keyframes epitaph { from { opacity: 0; } }
+.dc-skip { position: absolute; right: calc(var(--sar) + 8px); top: calc(var(--sat) + 8px); min-width: 64px; min-height: 44px; font-size: 15px; color: var(--muted); text-shadow: var(--ts); }
+#descent.epitaph .dc-skip { display: none; }
+
+/* home: the next life is already there in the water; the last one is written beside it */
+.home { pointer-events: none; display: flex; align-items: flex-end; justify-content: center; }
+.hm-sheet { pointer-events: auto; width: 100%; max-width: 520px; max-height: 70%; display: flex; flex-direction: column; background: linear-gradient(180deg, rgba(3, 20, 27, 0), rgba(3, 20, 27, 0.86) 34px, rgba(2, 13, 19, 0.96)); padding: 30px 20px calc(var(--sab) + 14px); transform: translateY(18px); transition: transform 0.7s cubic-bezier(.2, .8, .2, 1); }
+.screen.in .hm-sheet { transform: none; }
+.hm-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 12px; mask-image: linear-gradient(#000 calc(100% - 18px), transparent); -webkit-mask-image: linear-gradient(#000 calc(100% - 18px), transparent); }
+.hm-links { display: flex; justify-content: center; gap: 12px; margin-top: 4px; }
+.hm-links button { min-width: 96px; min-height: 44px; font-size: 15px; color: rgba(228, 250, 245, 0.85); }
+.hm-links button:hover { color: var(--teal); }
+.home h2 { margin: 3px 0 0; font-family: var(--display); font-weight: 300; font-variation-settings: 'opsz' 144; font-size: 29px; line-height: 1.1; text-wrap: balance; }
+.home h3 { margin: 16px 0 7px; font-size: 14px; font-weight: 500; color: var(--teal); }
+.hm-ribbon { margin: 10px -6px 0; }
+.hm-ribbon .ribbon { mask-image: linear-gradient(90deg, transparent, #000 28px calc(100% - 12px), transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px calc(100% - 12px), transparent); }
+.hm-ribbon .rb-genes { display: none; }
+.hm-ribbon .ribbon { justify-content: flex-start; }
+.hm-figs { display: flex; gap: clamp(14px, 6vw, 26px); margin-top: 8px; }
+.hm-figs b { font-family: var(--display); font-weight: 400; font-size: 23px; font-variant-numeric: lining-nums tabular-nums; }
+.hm-figs small { font-size: 14px; color: var(--muted); margin-left: 6px; }
+.hm-figs em { display: block; font-style: normal; font-size: 13px; color: var(--gold); }
+.home .tip { margin: 8px 0 0; line-height: 1.35; color: rgba(228, 250, 245, 0.82); }
+.hm-more { margin-top: 6px; }
+.hm-more summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; color: var(--teal); cursor: pointer; list-style: none; }
+.hm-more summary::-webkit-details-marker { display: none; }
+.hm-more summary::before { content: ''; width: 7px; height: 7px; margin-right: 10px; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(-45deg); transition: transform 0.2s; }
+.hm-more[open] summary::before { transform: rotate(45deg); }
+.hm-foot { flex: none; }
+.hm-foot .btn { margin-top: 2px; }
+@media (orientation: landscape) {
+  .home { align-items: stretch; justify-content: flex-end; }
+  .hm-sheet { width: min(52%, 480px); max-height: 100%; justify-content: center; background: linear-gradient(90deg, rgba(3, 20, 27, 0), rgba(3, 20, 27, 0.84) 60px, rgba(2, 13, 19, 0.94)); padding: calc(var(--sat) + 18px) calc(var(--sar) + 24px) calc(var(--sab) + 14px) 64px; }
+  .hm-scroll { flex: 0 1 auto; }
+}
+
+/* lineage ribbon (pause / home) */
 .ribbon { display: flex; align-items: center; gap: 0; overflow-x: auto; padding: 4px 2px 10px; justify-content: safe center; -webkit-overflow-scrolling: touch; touch-action: pan-x; }
 .rb-node { flex: none; width: 84px; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .rb-art { width: 62px; height: 62px; border-radius: 50%; border: 1px solid var(--hair); background: radial-gradient(circle, rgba(92, 242, 214, 0.08), rgba(0, 0, 0, 0.3) 70%); display: flex; align-items: center; justify-content: center; }
@@ -420,7 +490,7 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 .rb-genes { font-size: 12px; margin-top: 3px; line-height: 1.3; word-break: break-all; }
 .rb-genes i { color: var(--muted); font-style: normal; }
 .rb-link { flex: none; width: 18px; height: 1px; margin-top: -48px; align-self: center; background: linear-gradient(90deg, rgba(92, 242, 214, 0.2), rgba(92, 242, 214, 0.6)); }
-.pause-ribbon, .death-ribbon { margin: 0 -6px 4px; }
+.pause-ribbon { margin: 0 -6px 4px; }
 
 /* ── the Codex as a field journal ── */
 .journal .codex-head { align-items: flex-start; gap: 10px; }
@@ -528,7 +598,7 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
   .leap-inner h2 { font-size: 34px; }
 }
 @media (min-width: 520px) { .plates { grid-template-columns: repeat(4, 1fr); } }
-@media (prefers-reduced-motion: reduce) { .reticle svg { animation: none; } #era-card.show, .toast.specimen, .sp-art::after { animation-duration: 0.01s; } }
+@media (prefers-reduced-motion: reduce) { .hm-sheet { transform: none; transition: none; } .reticle svg { animation: none; } #era-card.show, .toast.specimen, .sp-art::after { animation-duration: 0.01s; } }
 
 /* ── short landscape phones: keep every menu reachable ── */
 @media (orientation: landscape) and (max-height: 500px) {
@@ -540,15 +610,30 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
   .tagline { font-size: 15px; margin-top: 6px; }
   .title-actions { width: min(44%, 340px); padding: 0; }
   .btn.primary { min-height: 50px; font-size: 19px; }
-  .offer { grid-template-columns: 56px 1fr; padding: 10px; gap: 10px; }
+  .offer, .offer.side { grid-template-columns: 56px 1fr; padding: 10px; gap: 10px; justify-items: stretch; }
+  .offer.side .o-art, .offer.side .o-canvas { width: 56px; height: 56px; }
+  .offer.side .o-name { text-align: left; }
+  .offer.side .o-pros { margin-top: 4px; }
+  .o-shut { text-align: left; padding-top: 6px; }
+  .fork { grid-column: span 2; }
+  .fork-else { display: none; }
+  .sm-org { margin: 2px 0; }
+  .sm-org .pause-canvas { width: 124px; height: 72px; }
+  .summit .leap-inner h2 { font-size: 32px; }
+  .home h2 { font-size: 24px; }
+  .hm-ribbon { margin-top: 8px; }
+  .hm-ribbon .rb-art { width: 44px; height: 44px; }
+  .hm-ribbon .rb-art canvas { width: 42px !important; height: 42px !important; }
+  .hm-ribbon .rb-link { margin-top: -40px; }
+  .hm-sheet { padding-top: calc(var(--sat) + 10px); padding-bottom: calc(var(--sab) + 6px); }
+  .dc-cap { bottom: calc(var(--sab) + 8%); }
+  .dc-form { font-size: 32px; }
+  #descent.epitaph .dc-cap { top: 8%; }
   .o-art, .o-canvas { width: 56px; height: 56px; }
   .o-bio { display: none; }
   .o-name { font-size: 18px; }
   .evolve-head h2 { font-size: 21px; }
   .evolve-head .ev-k { display: none; }
-  .death-foot { display: flex; gap: 10px; padding-top: 0; }
-  .death-foot > * { flex: 1; }
-  .death-foot .btn { min-height: 50px; }
   #era-card .ec-t { font-size: 44px; }
 }
 /* landscape phones: discoveries sit in the free band between the vitals and the helix, never over the organism */

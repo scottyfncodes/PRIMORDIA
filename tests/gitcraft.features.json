@@ -1,0 +1,105 @@
+{
+ "features": [
+  {
+   "name": "the first cell chooses between two bodies",
+   "requirement": "early choices are real forks",
+   "steps": [
+    {
+     "click": "#t-start"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "assert": "(()=>{const g=window.__primordia.game;g.player.dna=20;g.offers=g.newOffers();g.openEvolve();return g.state==='evolve'})()"
+    },
+    {
+     "wait": 400
+    },
+    {
+     "expect": ".evolve-head h2",
+     "text": "How will it move?"
+    },
+    {
+     "expect": ".offer.side .o-shut",
+     "text": "will never grow"
+    },
+    {
+     "click": ".offer.side"
+    },
+    {
+     "wait": 400
+    },
+    {
+     "assert": "(()=>{const t=window.__primordia.game.player.traits;return !!t.flagellum!==!!t.cilia})()"
+    }
+   ]
+  },
+  {
+   "name": "a life ends at the cell the next one begins as",
+   "requirement": "every life falls back through its ancestors to its first cell",
+   "steps": [
+    {
+     "click": "#t-start"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "assert": "(()=>{const p=window.__primordia.game.player;p.addTrait('cilia');p.hp=-90;return true})()"
+    },
+    {
+     "wait": 9000
+    },
+    {
+     "expect": "#d-again",
+     "text": "Begin again"
+    },
+    {
+     "click": "#d-again"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "expect": "#hud"
+    },
+    {
+     "assert": "(()=>{const g=window.__primordia.game;return g.state==='playing'&&g.player.mutationCount===0})()"
+    }
+   ]
+  },
+  {
+   "name": "a finished lineage can look back",
+   "requirement": "the last era has an ending",
+   "steps": [
+    {
+     "click": "#t-start"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "assert": "(()=>{const g=window.__primordia.game,p=g.player;p.eraIndex=10;p.growth=p.era.growthNeeded;g.openSummit();return g.state==='summit'})()"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "expect": "#sm-back",
+     "text": "Look back"
+    },
+    {
+     "click": "#sm-back"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "expect": "#descent .dc-ago",
+     "text": "years ago"
+    }
+   ]
+  }
+ ]
+}

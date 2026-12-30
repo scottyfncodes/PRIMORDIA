@@ -20,6 +20,8 @@ export interface Stats {
   spinyImmune: boolean;
   shellBreaker: boolean;
   toxicImmune: boolean;
+  /** damage multiplier for toxic meals and barbs */
+  hazardDamage: number;
   heatResist: number;
   contactDamage: number;
   metabolism: number;
@@ -100,6 +102,7 @@ export const baseStats = (): Stats => ({
   spinyImmune: false,
   shellBreaker: false,
   toxicImmune: false,
+  hazardDamage: 1,
   heatResist: 0,
   contactDamage: 0,
   metabolism: 1,
@@ -163,6 +166,7 @@ export interface TraitDef {
   bio: string;
   levels: TraitLevel[];
   requires?: string[];
+  /** the other side of a fork: once one of these is grown, this can never be */
   excludes?: string[];
   archetype: Partial<Record<Archetype, number>>;
   ability?: AbilityId;
@@ -178,6 +182,7 @@ export const TRAITS: TraitDef[] = [
   T({
     id: 'flagellum', name: 'Flagellum', icon: '〰', category: 'Locomotion', era: 1,
     bio: 'A whip-like protein filament spun by a rotary motor in the membrane — the fastest engine in the microscopic world.',
+    excludes: ['cilia'],
     levels: [
       { name: 'Flagellum', cost: 14, pros: ['+40% top speed', 'Burst travels much farther', 'Glides with momentum'], cons: ['+15% metabolism', 'Wider turns'] },
       { name: 'Twin Flagella', cost: 34, pros: ['+25% more top speed', 'Burst cost −20%'], cons: ['+10% metabolism'] },
@@ -192,8 +197,9 @@ export const TRAITS: TraitDef[] = [
   T({
     id: 'cilia', name: 'Cilia', icon: '≋', category: 'Locomotion', era: 1,
     bio: 'Thousands of tiny hairs beating in coordinated waves. Precise, agile and unbothered by tangled surroundings.',
+    excludes: ['flagellum'],
     levels: [
-      { name: 'Cilia', cost: 12, pros: ['Sharp, precise turning', 'Ignores Biofilm Thicket drag', 'Resists currents'], cons: ['−8% top speed'] },
+      { name: 'Cilia', cost: 14, pros: ['Sharp, precise turning', 'Ignores Biofilm Thicket drag', 'Resists currents'], cons: ['−8% top speed'] },
       { name: 'Dense Ciliation', cost: 30, pros: ['Sweeps nutrients from 35% farther', 'Even quicker acceleration'], cons: ['+6% metabolism'] },
     ],
     archetype: { opportunist: 2, defender: 0.3 },
@@ -206,8 +212,9 @@ export const TRAITS: TraitDef[] = [
   T({
     id: 'pseudopods', name: 'Pseudopods', icon: '❋', category: 'Feeding', era: 1,
     bio: 'Flowing extensions of cytoplasm that reach out and fold around food — phagocytosis, the origin of eating.',
+    excludes: ['photosynthesis'],
     levels: [
-      { name: 'Pseudopods', cost: 18, pros: ['ENGULF ability: lunge and swallow prey up to 30% larger than you', 'Engulf cracks shells and ignores spines', 'Pulls nutrients from 50% farther'], cons: ['−12% top speed'] },
+      { name: 'Pseudopods', cost: 17, pros: ['ENGULF ability: lunge and swallow prey up to 30% larger than you', 'Engulf cracks shells and ignores spines', 'Pulls nutrients from 50% farther'], cons: ['−12% top speed'] },
       { name: 'Phagocytic Lobes', cost: 38, pros: ['Engulf prey up to 45% larger', 'Engulf recharges faster', '+15% food energy'], cons: ['−6% top speed'] },
     ],
     archetype: { predator: 1.5, opportunist: 1 },
@@ -221,6 +228,7 @@ export const TRAITS: TraitDef[] = [
   T({
     id: 'membrane', name: 'Protective Membrane', icon: '◎', category: 'Defense', era: 1,
     bio: 'A reinforced double membrane with a stiff protein cortex. Bites glance off, toxins and heat struggle to get through.',
+    excludes: ['sensory'],
     levels: [
       { name: 'Protective Membrane', cost: 15, pros: ['−40% damage taken', 'Safe contact with spiny cells', 'Resists vent heat', 'HARDEN ability: brief near-invulnerability'], cons: ['−15% top speed', 'Slower acceleration'] },
       { name: 'Pellicle Plates', cost: 34, pros: ['−60% damage taken in total', '+30% integrity', 'Immune to toxic prey'], cons: ['−10% more top speed'] },
@@ -236,8 +244,9 @@ export const TRAITS: TraitDef[] = [
   T({
     id: 'photosynthesis', name: 'Photosynthesis', icon: '☀', category: 'Metabolism', era: 1,
     bio: 'Captured cyanobacteria become chloroplasts, turning sunlight into sugar. Why hunt when you can bask?',
+    excludes: ['pseudopods'],
     levels: [
-      { name: 'Chloroplasts', cost: 15, pros: ['Generates energy in light', 'Barely needs to eat in the Shallows'], cons: ['Prey yields −25% energy', 'Burns energy faster in darkness'] },
+      { name: 'Chloroplasts', cost: 17, pros: ['Generates energy in light', 'Barely needs to eat in the Shallows'], cons: ['Prey yields −25% energy', 'Burns energy faster in darkness'] },
       { name: 'Chloroplast Arrays', cost: 32, pros: ['+80% photosynthesis', 'Works in dimmer light'], cons: ['−5% top speed'] },
     ],
     archetype: { phototroph: 3 },
@@ -250,14 +259,15 @@ export const TRAITS: TraitDef[] = [
   T({
     id: 'sensory', name: 'Sensory Receptors', icon: '◉', category: 'Senses', era: 1,
     bio: 'Chemoreceptors taste the water and a pigmented eyespot reads the light. The world becomes legible.',
+    excludes: ['membrane'],
     levels: [
-      { name: 'Chemoreceptors', cost: 12, pros: ['Shows direction of nearby threats', 'Reveals rare organisms at range', 'PULSE ability: reveal & stun small life'], cons: ['+8% metabolism'] },
+      { name: 'Chemoreceptors', cost: 15, pros: ['Shows direction of nearby threats', 'Tastes danger: toxins and barbs hurt 60% less', 'Reveals rare organisms at range', 'PULSE ability: reveal & stun small life'], cons: ['+8% metabolism'] },
       { name: 'Eyespot', cost: 28, pros: ['See much farther in the Abyssal Dark', 'Detection range +50%'], cons: ['+5% metabolism'] },
     ],
     archetype: { predator: 1, opportunist: 1 },
     ability: 'pulse',
     apply: (s, lv) => {
-      s.sense = lv >= 2 ? 30 : 20; s.magnet *= 1.15; s.metabolism *= 1.08; s.abilities.push('pulse');
+      s.sense = lv >= 2 ? 30 : 20; s.hazardDamage *= 0.4; s.magnet *= 1.15; s.metabolism *= 1.08; s.abilities.push('pulse');
       if (lv >= 2) { s.vision += 0.55; s.metabolism *= 1.05; }
     },
     look: (l, lv) => { l.receptors = 3; l.eyespot = lv >= 2; },
@@ -621,6 +631,7 @@ export const TRAITS: TraitDef[] = [
       { name: 'Sun Basking', cost: 280, pros: ['Gain energy resting in sunlight on land', '−15% metabolism on land'], cons: ['Sluggish in the cold deep (+15% metabolism in darkness)'] },
     ],
     archetype: { phototroph: 3 },
+    excludes: ['warmblood'],
     apply: (s) => { s.bask = 9; s.darkPenalty *= 1.15; },
     look: (l) => { l.mottled = true; },
   }),
@@ -699,7 +710,7 @@ export const TRAITS: TraitDef[] = [
       { name: 'Warm Blood', cost: 420, pros: ['+12% top speed everywhere', 'No penalty in darkness or cold', 'Heal faster'], cons: ['+15% metabolism'] },
     ],
     archetype: { predator: 1.5, opportunist: 1.5 },
-    excludes: ['bask'],
+    excludes: ['bask', 'coldblood'],
     apply: (s) => { s.speed *= 1.12; s.darkPenalty = 1; s.regen *= 1.4; s.metabolism *= 1.15; },
     look: (l) => { l.glowStrength = (l.glowStrength || 1) * 1.15; },
   }),
@@ -1093,13 +1104,43 @@ export function isEligible(t: TraitDef, traits: TraitLevels, era: number): boole
   if (lv >= t.levels.length) return false;
   if (t.era > era) return false;
   if (t.requires && !t.requires.every((r) => (traits[r] || 0) > 0)) return false;
-  if (t.excludes && t.excludes.some((r) => (traits[r] || 0) > 0)) return false;
+  // a door closes only on what was never grown: lives saved before the forks existed keep both sides
+  if (lv === 0 && t.excludes && t.excludes.some((r) => (traits[r] || 0) > 0)) return false;
   return true;
 }
 
-/** Choose up to n diverse evolution offers (different categories where possible). */
+/** Could this body still grow the trait one day? (False once the other side of its fork was chosen.) */
+export const canStillGrow = (id: string, traits: TraitLevels) => !(traits[id] > 0) && !(TRAIT_BY_ID[id]?.excludes || []).some((r) => traits[r] > 0);
+
+/** Advice that only ever names a way still open to this body: Engulf if it has it, else traits it can still grow, else `otherwise`. */
+export function wayPast(ids: string[], traits: TraitLevels, era: number, otherwise: string): string {
+  if (ids.includes('pseudopods') && traits.pseudopods) return 'Engulf it instead';
+  const open = ids.filter((id) => TRAIT_BY_ID[id].era <= era && canStillGrow(id, traits)).map((id) => TRAIT_BY_ID[id].name);
+  return open.length ? `${open.join(' or ')} would get you past it` : otherwise;
+}
+
+/** The first cell's three questions, in the order life asks them. */
+const FIRST_FORKS: [string, string, string][] = [
+  ['flagellum', 'cilia', 'How will it move?'],
+  ['pseudopods', 'photosynthesis', 'How will it feed?'],
+  ['membrane', 'sensory', 'How will it stay alive?'],
+];
+
+/** The question a pair of offers asks when choosing one closes the other for good, or null. */
+export function forkQuestion(offers: Offer[]): string | null {
+  const [a, b] = offers;
+  if (!a || !b || a.level > 1 || b.level > 1 || !a.trait.excludes?.includes(b.trait.id)) return null;
+  return FIRST_FORKS.find((f) => f.includes(a.trait.id))?.[2] ?? 'Which way will it go?';
+}
+
+/**
+ * Choose up to n evolution offers. A choice that closes a door is always shown beside the door it closes,
+ * as the first two cards; whatever is left of n is filled from different categories where possible.
+ * The first cell is asked its three questions before anything else.
+ */
 export function generateOffers(traits: TraitLevels, era: number, n = 3, rnd: () => number = Math.random): Offer[] {
   const pool = TRAITS.filter((t) => isEligible(t, traits, era));
+  const offer = (t: TraitDef): Offer => { const level = (traits[t.id] || 0) + 1; return { trait: t, level, cost: t.levels[level - 1].cost }; };
   // favour newly unlocked era traits and unowned traits
   const scored = pool.map((t) => {
     const lv = traits[t.id] || 0;
@@ -1108,15 +1149,26 @@ export function generateOffers(traits: TraitLevels, era: number, n = 3, rnd: () 
     return { t, w: w * (0.5 + rnd()) };
   });
   scored.sort((a, b) => b.w - a.w);
+  const rivalOf = (t: TraitDef) => (traits[t.id] ? undefined : pool.find((o) => !traits[o.id] && t.excludes?.includes(o.id)));
   const out: Offer[] = [];
-  const usedCats = new Set<TraitCategory>();
+  if (era === 1 && n >= 2) {
+    const open = FIRST_FORKS.find(([a]) => canStillGrow(a, traits) && pool.some((t) => t.id === a));
+    if (open) out.push(offer(TRAIT_BY_ID[open[0]]), offer(TRAIT_BY_ID[open[1]]));
+  }
+  const forked = () => out.length > 1 && !!forkQuestion(out);
+  const usedCats = new Set<TraitCategory>(out.map((o) => o.trait.category));
   for (const pass of [0, 1]) {
     for (const { t } of scored) {
       if (out.length >= n) break;
       if (out.some((o) => o.trait.id === t.id)) continue;
       if (pass === 0 && usedCats.has(t.category)) continue;
-      const level = (traits[t.id] || 0) + 1;
-      out.push({ trait: t, level, cost: t.levels[level - 1].cost });
+      const rival = rivalOf(t);
+      if (rival) {
+        // no room to show both sides, or a fork is already on the table: this one waits for another day
+        if (forked() || out.length + 2 > n) continue;
+        out.unshift(offer(t), offer(rival));
+        usedCats.add(rival.category);
+      } else out.push(offer(t));
       usedCats.add(t.category);
     }
   }

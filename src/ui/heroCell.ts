@@ -13,7 +13,7 @@ export class HeroCell {
   canvas = document.createElement('canvas');
   private ctx = this.canvas.getContext('2d')!;
   private dpr = Math.min(window.devicePixelRatio || 1, 2);
-  constructor(cls: string) { this.canvas.className = cls; }
+  constructor(cls: string) { this.canvas.className = cls; this.canvas.setAttribute('aria-hidden', 'true'); }
 
   private trace(k: number) {
     const c = this.ctx;

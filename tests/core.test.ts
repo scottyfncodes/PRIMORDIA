@@ -91,6 +91,18 @@ describe('traits', () => {
   it('closing a door works from both sides', () => {
     for (const t of TRAITS) for (const r of t.excludes || []) expect(TRAIT_BY_ID[r].excludes, `${r} should exclude ${t.id}`).toContain(t.id);
   });
+  it('every leap asks for no more mutations than a lineage with closed doors can own', () => {
+    const traits: Record<string, number> = {};
+    for (const e of ERAS.slice(0, MAX_PLAYABLE_ERA - 1)) {
+      // take every first offer going, always closing the other door: at least a third of the options stay unspent
+      let open = 0;
+      const sim = { ...traits };
+      for (let o = generateOffers(sim, e.index); o.length; o = generateOffers(sim, e.index)) { sim[o[0].trait.id] = (sim[o[0].trait.id] || 0) + 1; open++; }
+      const owned = Object.values(traits).reduce((x, y) => x + y, 0);
+      expect(e.mutationsToLeap).toBeLessThanOrEqual(owned + open * 0.67);
+      for (let need = e.mutationsToLeap - owned; need > 0; need--) { const o = generateOffers(traits, e.index)[0]; traits[o.trait.id] = (traits[o.trait.id] || 0) + 1; }
+    }
+  });
   it('a life saved with both sides of a fork keeps them and can still improve both', () => {
     expect(isEligible(TRAIT_BY_ID.flagellum, { flagellum: 1, cilia: 1 }, 2)).toBe(true);
     expect(isEligible(TRAIT_BY_ID.cilia, { flagellum: 1, cilia: 1 }, 2)).toBe(true);
@@ -1048,6 +1060,18 @@ describe('the way home', () => {
     expect(g.run.time).toBe(0);
     for (let i = 0; i < 120; i++) g.update(1 / 60, still);
     expect(g.state).toBe('playing');
+  });
+  it('shows one ancestor at a time, without the kin that travelled with it', () => {
+    const g = grownTo(4);
+    g.player.addTrait('colony');
+    g.state = 'leap'; g.pendingLeapForm = formFor(5, 'opportunist'); g.confirmLeap();
+    expect(g.player.satellites.length).toBeGreaterThan(0);
+    g.state = 'leap'; g.pendingLeapForm = formFor(6, 'opportunist'); g.confirmLeap();
+    kill(g);
+    g.beginDescent();
+    for (let i = 0; i < 60 * 10 && g.player.eraIndex !== 5; i++) g.update(1 / 60, still);
+    expect(g.player.traits.colony).toBe(1);
+    expect(g.player.satellites).toHaveLength(0);
   });
   it('can be skipped at any moment and still ends at the first cell', () => {
     const g = grownTo(8);

@@ -215,6 +215,9 @@ button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 .title-actions { flex: none; padding-top: 22px; }
 .title-links { display: flex; justify-content: center; margin-top: 8px; }
 .title-links button { flex: 1; min-height: 48px; font-size: 16px; color: rgba(228, 250, 245, 0.9); }
+.title-links button, .hm-links button, .dc-skip { transition: color 0.15s, transform 0.12s; }
+.title-links button:hover { color: var(--teal); }
+.title-links button:active, .hm-links button:active, .dc-skip:active { color: var(--teal); transform: scale(0.97); }
 .title-links button + button { box-shadow: inset 1px 0 0 var(--line); }
 .title-stats { margin-top: 6px; display: flex; justify-content: center; gap: 18px; font-size: 13px; color: var(--muted); }
 .title-stats b { color: var(--ink); font-weight: 600; }

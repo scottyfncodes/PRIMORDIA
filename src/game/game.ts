@@ -1240,8 +1240,7 @@ export class Game {
     if (p.trail.length > 26) p.trail.length = 26;
     this.updateSatellites(dt);
     this.liveOn(dt, p.x, p.y, d.last ? this.viewR : p.r * 20);
-    if (!d.last) return;
-    this.world.runTime = 0; // no hunters come while the cell waits to begin
+    if (d.last) this.world.runTime = 0; // no hunters come while the cell waits to begin
     for (const o of this.world.queryOrganisms(p.x, p.y, p.r * 1.6, this.tmp)) {
       // …and the neighbours drift around it, not through it
       const dx = o.x - p.x, dy = o.y - p.y, dd = Math.hypot(dx, dy) || 1, gap = (p.r + o.r) * 1.1;
@@ -1276,6 +1275,7 @@ export class Game {
       p.angle = -0.3;
       const v = p.maxSpeed * (p.onLand ? 0.16 : 0.3);
       p.vx = Math.cos(p.angle) * v; p.vy = Math.sin(p.angle) * v;
+      if (s.era > 3) p.satellites.length = 0; // one ancestor at a time: its kin would hide it
       for (const sat of p.satellites) { sat.x = p.x; sat.y = p.y; }
     }
     this.events.push({ type: 'descend', stop: d.i, of: d.stops.length, era: s.era, full: d.full });

@@ -604,6 +604,9 @@ export class UI {
     this.showHud(true); // only the scale bar shows: it runs from metres to micrometres on the way down
     this.fall.hidden = false;
     this.fallKey = ''; this.fallAge = 0;
+    // nothing said to the last life is left over for the next one
+    this.hintQueue.length = 0; this.hintTimer = 0; this.hintEl.classList.remove('show');
+    this.toasts.replaceChildren();
   }
   private fallCap = document.querySelector('#descent .dc-cap') as HTMLElement;
   private caption(ago: string, form: string, era: string, genes: string) {
